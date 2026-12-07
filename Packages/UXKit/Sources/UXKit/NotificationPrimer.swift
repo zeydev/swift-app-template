@@ -44,7 +44,11 @@ public struct NotificationPrimer: View {
             VStack(spacing: 10) {
                 Button("Enable reminders") {
                     busy = true
-                    Task { onResult(await Notify.requestPermission()) }
+                    Task {
+                        let result = await Notify.requestPermission()
+                        busy = false
+                        onResult(result)
+                    }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(busy)
@@ -52,6 +56,7 @@ public struct NotificationPrimer: View {
                     .font(theme.body(size: 14).weight(.semibold))
                     .foregroundStyle(theme.textMuted)
                     .frame(minHeight: 44)
+                    .disabled(busy)
             }
             .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 8)
             .animation(line(delay: 0.48), value: shown)

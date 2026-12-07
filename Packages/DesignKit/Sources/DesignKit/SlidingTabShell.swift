@@ -35,7 +35,7 @@ public struct SlidingTabShell<Content: View>: View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 HStack(spacing: 0) {
-                    ForEach(Array(tabs.enumerated()), id: \.element.id) { index, _ in
+                    ForEach(tabs.indices, id: \.self) { index in
                         Group {
                             if index == current || visited.contains(index) {
                                 content(index)
@@ -66,7 +66,8 @@ public struct SlidingTabShell<Content: View>: View {
 
     private var bar: some View {
         HStack {
-            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+            ForEach(tabs.indices, id: \.self) { index in
+                let tab = tabs[index]
                 let selected = index == current
                 Button { select(index) } label: {
                     VStack(spacing: 3) {

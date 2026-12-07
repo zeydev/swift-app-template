@@ -47,26 +47,32 @@ public final class LocalStore: Sendable {
 
   public var ownerId: String { owner.withLock { $0 } }
 
-  /// Switch owner. Signed out uses "local". On sign-in, "local" rows move into the account only if
-  /// the account has no rows yet. Otherwise they stay under "local", are never pushed, and show up
-  /// in `localLeftoverCount()` so the app can offer a choice.
-  /// ponytail: all-or-nothing adoption (Tempo's choice). No per-row merge of signed-out data.
+  /// Switch owner. Signed out uses "local".
+  ///
+  /// Signed-out rows are not adopted here. Whether the account is new is a server
+  /// question, and a device that has never pulled would otherwise push its
+  /// leftovers over rows the account already has somewhere else. `adoptLocalRows(into:)`
+  /// runs after the first pull reports nothing.
   public func setOwner(_ userId: String?) throws {
-    let next = userId ?? Self.localOwner
-    if next != Self.localOwner {
-      try db.write { db in
-        let existing = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM records WHERE owner_id = ?", arguments: [next]) ?? 0
-        if existing == 0 {
-          try db.execute(sql: "UPDATE records SET owner_id = ?, dirty = 1 WHERE owner_id = ?", arguments: [next, Self.localOwner])
-        }
-        // Publish the new owner before releasing the database write lock, so a
-        // save waiting on that lock can never read the previous owner.
-        owner.withLock { $0 = next }
-      }
-    } else {
-      owner.withLock { $0 = next }
-    }
+    owner.withLock { $0 = userId ?? Self.localOwner }
     ownerGeneration.withLock { $0 += 1 }
+  }
+
+  /// Moves signed-out rows into `owner`, only when the account has no local rows.
+  /// Call it after a pull returns nothing, so the account is known to be new here.
+  /// Returns how many rows moved.
+  @discardableResult
+  public func adoptLocalRows(into owner: String) throws -> Int {
+    guard owner != Self.localOwner else { return 0 }
+    return try db.write { db in
+      let existing = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM records WHERE owner_id = ?", arguments: [owner]) ?? 0
+      guard existing == 0 else { return 0 }
+      try db.execute(
+        sql: "UPDATE records SET owner_id = ?, dirty = 1 WHERE owner_id = ?",
+        arguments: [owner, Self.localOwner]
+      )
+      return db.changesCount
+    }
   }
 
   /// Removes every row for one owner, across all kinds. Call it once the server
@@ -199,8 +205,16 @@ public final class LocalStore: Sendable {
     try db.write { db in
       guard stillValid() else { throw CancellationError() }
       for r in rows {
-        let local = try Int64.fetchOne(db, sql: "SELECT client_updated_at FROM records WHERE kind = ? AND owner_id = ? AND id = ?", arguments: [kind, owner, r.id])
-        guard SyncRules.remoteWins(localClock: local, remoteClock: r.client_updated_at) else { continue }
+        let local = try Row.fetchOne(
+          db,
+          sql: "SELECT client_updated_at, dirty FROM records WHERE kind = ? AND owner_id = ? AND id = ?",
+          arguments: [kind, owner, r.id]
+        )
+        let localClock: Int64? = local.map { $0["client_updated_at"] }
+        // A clean row has no local edit to protect, so the server's copy wins even
+        // with an older clock. That is how a clock the server clamped gets corrected.
+        let localDirty: Int = local.map { $0["dirty"] } ?? 0
+        guard localDirty != 0 || SyncRules.remoteWins(localClock: localClock, remoteClock: r.client_updated_at) else { continue }
         try db.execute(sql: """
           INSERT OR REPLACE INTO records (kind, id, owner_id, payload, client_updated_at, deleted_at, dirty, quarantined)
           VALUES (?, ?, ?, ?, ?, ?, 0, 0)
@@ -210,17 +224,25 @@ public final class LocalStore: Sendable {
   }
 
   func dirtyRows(kind: String, owner: String) throws -> [WireRow] {
-    try db.read { db in
-      let decoder = JSONDecoder()
-      return try Row.fetchAll(db, sql: """
+    let decoder = JSONDecoder()
+    var bad: [String] = []
+    let rows: [WireRow] = try db.read { db in
+      try Row.fetchAll(db, sql: """
         SELECT id, payload, client_updated_at, deleted_at FROM records
         WHERE kind = ? AND owner_id = ? AND dirty = 1 AND quarantined = 0
-        """, arguments: [kind, owner]).map { row in
+        """, arguments: [kind, owner]).compactMap { row in
         let data: Data = row["payload"]
-        return WireRow(id: row["id"], user_id: owner, payload: try decoder.decode(AnyJSON.self, from: data),
+        // One unreadable payload must not stop the whole kind from syncing.
+        guard let payload = try? decoder.decode(AnyJSON.self, from: data) else {
+          bad.append(row["id"])
+          return nil
+        }
+        return WireRow(id: row["id"], user_id: owner, payload: payload,
                        client_updated_at: row["client_updated_at"], deleted_at: row["deleted_at"])
       }
     }
+    if !bad.isEmpty { try setQuarantined(true, kind: kind, owner: owner, ids: bad) }
+    return rows
   }
 
   /// Clear dirty only where the clock still equals what was pushed (no edit since the push began),

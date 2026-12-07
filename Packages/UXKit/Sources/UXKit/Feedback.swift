@@ -67,7 +67,9 @@ public struct FeedbackView: View {
                 Button(sending ? "Sending..." : "Send feedback") { Task { await send() } }
                     .disabled(sending || FeedbackBody.valid(text) == nil)
             } footer: {
-                if let status {
+                if let over = overLimit {
+                    Text("\(over) characters over the limit.").foregroundStyle(theme.danger)
+                } else if let status {
                     Text(message(status)).foregroundStyle(status == .sent ? theme.positive : theme.danger)
                 }
             }
@@ -94,12 +96,20 @@ public struct FeedbackView: View {
         }
     }
 
+    /// How far past the limit the text is, or nil when it fits.
+    private var overLimit: Int? {
+        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+        return count > FeedbackBody.maxLength ? count - FeedbackBody.maxLength : nil
+    }
+
     private func message(_ s: Status) -> String {
         switch s {
         case .sent: return "Thanks. Your feedback was sent."
         case .failed(.signedOut): return "Sign in to send feedback."
         case .failed(.invalid): return "Write something first, up to \(FeedbackBody.maxLength) characters."
-        case .failed(.retry): return "Could not send. Check your connection and try again."
+        // The client cannot tell a 401 from a missing table, so do not blame the
+        // connection for a failure that a retry will not fix.
+        case .failed(.retry): return "Could not send right now. Try again later."
         }
     }
 }

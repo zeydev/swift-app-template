@@ -10,6 +10,7 @@ public actor SyncEngine {
   private let revision = OSAllocatedUnfairLock(initialState: 0)
   private var running: Task<Void, Error>?
   private var debounce: Task<Void, Never>?
+  private var retryCount = 0
 
   static let pageSize = 1000
   static let pushBatch = 500
@@ -27,18 +28,36 @@ public actor SyncEngine {
     revision.withLock { $0 += 1 }
     running?.cancel()
     debounce?.cancel()
+    retryCount = 0
     try store.setOwner(userId)
     if userId != nil { scheduleSync(delay: .zero) }
   }
 
   /// Debounced sync after local writes. Call it after each `store.save` / `store.delete`.
+  /// A failed run retries a few times with a growing delay, then waits for the
+  /// next write or foreground so a permanently bad row cannot spin.
   public func scheduleSync(delay: Duration = .seconds(2)) {
     debounce?.cancel()
     debounce = Task { [weak self] in
       try? await Task.sleep(for: delay)
       guard !Task.isCancelled, let self else { return }
-      try? await self.sync()
+      do {
+        try await self.sync()
+        await self.succeeded()
+      } catch is CancellationError {
+        return
+      } catch {
+        await self.failed()
+      }
     }
+  }
+
+  private func succeeded() { retryCount = 0 }
+
+  private func failed() {
+    guard retryCount < 3 else { return }
+    retryCount += 1
+    scheduleSync(delay: .seconds(15 * retryCount))
   }
 
   /// One full pass for the current owner: pull every page of every kind, then push dirty rows.
@@ -55,20 +74,54 @@ public actor SyncEngine {
         try Task.checkCancellation()
         guard stillValid() else { throw CancellationError() }
       }
+
+      // One kind failing must not stop the others. A missing table or one rejected
+      // row used to abort every kind and leave sync dead until the app restarted.
+      var failures: [Error] = []
+      var remoteEmpty = true
+      var pullFailed = false
+
       for kind in kinds {
-        try await Self.pull(client: client, store: store, kind: kind, owner: owner, check: check, stillValid: stillValid)
-      }
-      for kind in kinds {
-        try check()
-        let rows = try store.dirtyRows(kind: kind, owner: owner)
-        for start in stride(from: 0, to: rows.count, by: Self.pushBatch) {
-          try check()
-          let batch = Array(rows[start ..< min(start + Self.pushBatch, rows.count)])
-          try await client.rpc("upsert_\(kind)_lww", params: PushParams(rows: batch)).execute()
+        do {
+          let pulled = try await Self.pull(
+            client: client, store: store, kind: kind, owner: owner, check: check, stillValid: stillValid
+          )
+          if pulled > 0 { remoteEmpty = false }
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch {
+          failures.append(error)
+          pullFailed = true
         }
-        try check()
-        try store.markPushed(kind: kind, owner: owner, rows: rows)
       }
+
+      // Adopt rows written before sign-in only when the account is provably empty
+      // on the server. Doing it from local state alone can overwrite an account
+      // that has rows on another device.
+      if remoteEmpty, !pullFailed, !kinds.isEmpty {
+        try store.adoptLocalRows(into: owner)
+      }
+
+      for kind in kinds {
+        do {
+          try check()
+          let rows = try store.dirtyRows(kind: kind, owner: owner)
+          for start in stride(from: 0, to: rows.count, by: Self.pushBatch) {
+            try check()
+            let batch = Array(rows[start ..< min(start + Self.pushBatch, rows.count)])
+            try await client.rpc("upsert_\(kind)_lww", params: PushParams(rows: batch)).execute()
+          }
+          try check()
+          try store.markPushed(kind: kind, owner: owner, rows: rows)
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch {
+          failures.append(error)
+        }
+      }
+
+      // Report the first failure so the caller retries, after the healthy kinds ran.
+      if let first = failures.first { throw first }
     }
     running = task
     try await task.value
@@ -77,9 +130,11 @@ public actor SyncEngine {
   private struct PushParams: Encodable, Sendable { let rows: [LocalStore.WireRow] }
 
   /// Keyset paging by id until a short page. RLS limits rows to auth.uid(); the eq filter is a second fence.
+  /// Returns how many rows the server sent, which the caller uses to decide adoption.
   private static func pull(client: SupabaseClient, store: LocalStore, kind: String, owner: String,
-                           check: () throws -> Void, stillValid: @escaping @Sendable () -> Bool) async throws {
+                           check: () throws -> Void, stillValid: @escaping @Sendable () -> Bool) async throws -> Int {
     var cursor = ""
+    var total = 0
     while true {
       try check()
       let page: [LocalStore.WireRow] = try await client
@@ -91,8 +146,9 @@ public actor SyncEngine {
         .limit(pageSize)
         .execute()
         .value
+      total += page.count
       try store.applyRemote(kind: kind, owner: owner, rows: page, stillValid: stillValid)
-      guard page.count == pageSize, let last = page.last else { return }
+      guard page.count == pageSize, let last = page.last else { return total }
       cursor = last.id
     }
   }

@@ -1,3 +1,4 @@
+import Supabase
 import XCTest
 @testable import DataKit
 
@@ -21,15 +22,20 @@ private struct ShapeV2: SyncRecord {
 }
 
 final class LocalStoreTests: XCTestCase {
-  func testSignedOutRowsAreAdoptedOnFirstSignIn() throws {
+  func testSignedOutRowsAreAdoptedOnceTheServerIsKnownEmpty() throws {
     let store = try LocalStore(path: nil)
     try store.save(Note(id: "a", title: "draft"))
     XCTAssertEqual(store.ownerId, LocalStore.localOwner)
     XCTAssertEqual(try store.dirtyRows(kind: Note.kind, owner: LocalStore.localOwner).count, 1)
 
     try store.setOwner("user-a")
-
+    // Sign-in alone moves nothing: the account might already have rows elsewhere.
+    XCTAssertTrue(try store.fetchAll(Note.self).isEmpty)
     XCTAssertEqual(store.ownerId, "user-a")
+
+    let adopted = try store.adoptLocalRows(into: "user-a")
+
+    XCTAssertEqual(adopted, 1)
     XCTAssertEqual(try store.fetchAll(Note.self).map(\.id), ["a"])
     XCTAssertEqual(try store.dirtyRows(kind: Note.kind, owner: "user-a").count, 1, "adopted rows must be pushed")
     XCTAssertEqual(try store.localLeftoverCount(), 0)
@@ -44,8 +50,31 @@ final class LocalStoreTests: XCTestCase {
     try store.save(Note(id: "l1", title: "draft"))
     try store.setOwner("user-a")
 
+    XCTAssertEqual(try store.adoptLocalRows(into: "user-a"), 0)
     XCTAssertEqual(try store.fetchAll(Note.self).map(\.id), ["a1"])
     XCTAssertEqual(try store.localLeftoverCount(), 1)
+  }
+
+  func testServerCopyWinsForACleanRow() throws {
+    let store = try LocalStore(path: nil)
+    try store.setOwner("user-a")
+    try store.save(Note(id: "a1", title: "local"))
+
+    // Acknowledge the push: the row is clean, so the server owns it from here.
+    let pushed = try store.dirtyRows(kind: Note.kind, owner: "user-a")
+    try store.markPushed(kind: Note.kind, owner: "user-a", rows: pushed)
+
+    // The server stored an older clock than the device, for example because it
+    // clamped a fast clock. A clean row must still take the server's copy.
+    let payload = try JSONDecoder().decode(
+      AnyJSON.self, from: Data(#"{"id":"a1","title":"server"}"#.utf8)
+    )
+    let remote = LocalStore.WireRow(
+      id: "a1", user_id: "user-a", payload: payload, client_updated_at: 1, deleted_at: nil
+    )
+    try store.applyRemote(kind: Note.kind, owner: "user-a", rows: [remote], stillValid: { true })
+
+    XCTAssertEqual(try store.fetchAll(Note.self).first?.title, "server")
   }
 
   func testFetchOnlySeesTheCurrentOwner() throws {

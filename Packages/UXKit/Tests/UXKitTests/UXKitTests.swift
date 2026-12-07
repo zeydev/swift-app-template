@@ -50,7 +50,7 @@ final class RatingEligibilityTests: XCTestCase {
         let installed = now.addingTimeInterval(-30 * day)
         let p = RatingPrompt(ownerId: "a", defaults: defaults)
         p.recordLaunch(now: installed)
-        p.recordLaunch(now: installed)
+        p.recordLaunch(now: installed.addingTimeInterval(day))   // a second day, so the count is 2
         XCTAssertTrue(p.positiveMoment(appVersion: "1.0", now: now))
         XCTAssertFalse(p.positiveMoment(appVersion: "1.0", now: now))
         p.ownerChanged("b")

@@ -253,8 +253,12 @@ public final class AccountService {
   private func establishing(_ fallback: String, _ operation: @escaping @MainActor () async throws -> Void) async throws {
     fence.generation += 1  // intent: a sign-out requested before this point is now superseded
     do {
-      try await fence.run(operation)
-      fence.generation += 1
+      try await fence.run {
+        try await operation()
+        // Bump while still inside the fence. A sign-out queued behind this call
+        // then sees the new generation and refuses, instead of racing the release.
+        self.fence.generation += 1
+      }
     } catch {
       throw Self.mapped(error, fallback: fallback)
     }
@@ -331,14 +335,26 @@ private final class AppleAuthorization: NSObject, ASAuthorizationControllerDeleg
     request.nonce = nonce
     let bridge = AppleAuthorization()
     let controller = ASAuthorizationController(authorizationRequests: [request])
-    controller.delegate = bridge
-    controller.presentationContextProvider = bridge
-    bridge.controller = controller
-    inFlight?.finish(.failure(AccountError.cancelled))  // ponytail: one Apple sheet at a time
+    // One sheet at a time. Cancel the previous one explicitly so its sheet is
+    // dismissed even if its continuation is already gone.
+    inFlight?.finish(.failure(AccountError.cancelled))
     inFlight = bridge
-    return try await withCheckedThrowingContinuation { continuation in
-      bridge.continuation = continuation
-      controller.performRequests()
+    bridge.controller = controller
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        bridge.continuation = continuation
+        guard !Task.isCancelled else {
+          bridge.finish(.failure(AccountError.cancelled))
+          return
+        }
+        controller.delegate = bridge
+        controller.presentationContextProvider = bridge
+        controller.performRequests()
+      }
+    } onCancel: {
+      // A cancelled caller must not leave the continuation hanging: the fence
+      // serializes every later sign-in behind it.
+      Task { @MainActor in bridge.finish(.failure(AccountError.cancelled)) }
     }
   }
 
@@ -369,10 +385,18 @@ private final class AppleAuthorization: NSObject, ASAuthorizationControllerDeleg
   }
 
   private func finish(_ result: Result<ASAuthorizationAppleIDCredential, Error>) {
-    continuation?.resume(with: result)
-    continuation = nil
+    // Cancel the controller before resuming so a second request cannot stack a
+    // sheet on top of this one, and so a cancelled caller never leaves a sheet up.
+    guard let continuation else {
+      controller?.cancel()
+      controller = nil
+      return
+    }
+    self.continuation = nil
+    controller?.cancel()
     controller = nil
     if Self.inFlight === self { Self.inFlight = nil }
+    continuation.resume(with: result)
   }
 }
 

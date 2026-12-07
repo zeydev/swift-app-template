@@ -50,9 +50,14 @@ public final class RatingPrompt {
     /// Call when the signed-in user changes. Nil is the guest owner.
     public func ownerChanged(_ id: String?) { ownerId = id }
 
-    /// Call once per cold launch.
+    /// Call once per cold launch. Repeat calls on the same day do nothing.
     public func recordLaunch(now: Date = .now) {
-        var s = load(now: now); s.launchCount += 1; save(s)
+        let day = Calendar(identifier: .gregorian).startOfDay(for: now)
+        if let last = defaults.object(forKey: lastLaunchKey) as? Date, last == day { return }
+        defaults.set(day, forKey: lastLaunchKey)
+        var s = load(now: now)
+        s.launchCount += 1
+        save(s)
     }
 
     /// True when the caller should call `requestReview()` now. Records the ask.
@@ -71,11 +76,20 @@ public final class RatingPrompt {
     }
 
     private var key: String { "uxkit.rating.\(ownerId ?? "guest")" }
+    private var installedKey: String { "uxkit.rating.installed.\(ownerId ?? "guest")" }
+    private var lastLaunchKey: String { "uxkit.rating.lastLaunch.\(ownerId ?? "guest")" }
 
+    /// `installedAt` lives in its own key so a decode failure of the rest of the
+    /// state cannot make a long-time user look like a day-one install.
     private func load(now: Date) -> RatingState {
+        let installed = (defaults.object(forKey: installedKey) as? Date) ?? now
+        defaults.set(installed, forKey: installedKey)
         guard let data = defaults.data(forKey: key),
-              let s = try? JSONDecoder().decode(RatingState.self, from: data) else { return RatingState(installedAt: now) }
-        return s
+              var state = try? JSONDecoder().decode(RatingState.self, from: data) else {
+            return RatingState(installedAt: installed)
+        }
+        state.installedAt = installed
+        return state
     }
 
     private func save(_ s: RatingState) {
