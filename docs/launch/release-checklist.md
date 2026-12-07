@@ -20,7 +20,7 @@ Rule for every App Store Connect change: read the current value first, make the 
 
 7. [ ] `Config.xcconfig` for Release has production values: an HTTPS `SUPABASE_URL`, an `appl_` RevenueCat key (never `test_`), and the production PostHog key.
 8. [ ] Info.plist has `ITSAppUsesNonExemptEncryption` set to `NO`. ([export-compliance.md](export-compliance.md))
-9. [ ] `PrivacyInfo.xcprivacy` is in both the app and the widget target. ([../../App/PrivacyInfo.xcprivacy](../../App/PrivacyInfo.xcprivacy))
+9. [ ] `PrivacyInfo.xcprivacy` is in the app target. ([../../App/PrivacyInfo.xcprivacy](../../App/PrivacyInfo.xcprivacy))
 10. [ ] `MARKETING_VERSION` is set, and `CURRENT_PROJECT_VERSION` is higher than every build already uploaded for that version.
 11. [ ] Supported destinations match what you ship. If the app is iPhone-only, remove iPad from Supported Destinations so you do not need iPad screenshots.
 12. [ ] Release has no debug-only path: no premium unlock flag, no test accounts, no logging of tokens or emails.

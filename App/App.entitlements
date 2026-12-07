@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  App Group shared by the app and the widget extension. The pending lock-screen
-  tap queue lives in this container. Change the group id here, in
-  Widget/TimerWidget.entitlements, and in the TimerAppGroup key of both Info.plist
-  files together, then enable the group on the App ID in the developer portal.
+  Capabilities live here. The template needs none.
+
+  Add an App Group when a widget or extension shares data with the app:
+    <key>com.apple.security.application-groups</key>
+    <array><string>group.<your bundle id></string></array>
+  Then enable the group on every App ID in the developer portal, and point the
+  widget's own entitlements file at the same value.
 -->
 <plist version="1.0">
-<dict>
-  <key>com.apple.security.application-groups</key>
-  <array>
-    <string>group.com.example.apptemplate</string>
-  </array>
-</dict>
+<dict/>
 </plist>

@@ -1,12 +1,12 @@
 # TelemetryKit
 
-PostHog wrapper with consent and an event allowlist. Ported from Tempo `src/shared/lib/posthog.ts` and `src/shared/constants/posthog.ts`.
+PostHog wrapper with consent and an event allowlist.
 
 ```swift
 Telemetry.configure(apiKey: posthogKey, host: posthogHost)   // POSTHOG_API_KEY, POSTHOG_HOST
 Telemetry.setConsent(storedChoice)                           // false until the user opts in
 Telemetry.identify(userId: account.userId)                   // nil on sign-out resets the distinct id
-Telemetry.capture(AppEvent.repCompleted(minutes: 25))
+Telemetry.capture(AppEvent.itemCreated)
 ```
 
 Defaults:

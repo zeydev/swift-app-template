@@ -1,6 +1,6 @@
 # Paywall pattern
 
-Rules distilled from Tempo's paywall view and its copy model. They come from App Review rule 3.1.2 and from bugs where the copy promised a trial the user could not get.
+Rules distilled from a production paywall and its copy model. They come from App Review rule 3.1.2 and from bugs where the copy promised a trial the user could not get.
 
 ## Trial copy depends on eligibility
 

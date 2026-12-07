@@ -1,8 +1,8 @@
 import Foundation
 import UserNotifications
 
-/// OS permission. Kept separate from the user's in-app "reminders on" choice
-/// (Tempo F-014): the OS grant is a capability, the in-app toggle is intent.
+/// OS permission. Kept separate from the user's in-app "reminders on" choice:
+/// the OS grant is a capability, the in-app toggle is intent.
 /// Schedule only when both are true; store the in-app choice in the app.
 public enum NotifyPermission: Sendable, Equatable {
     case notDetermined, denied, provisional, authorized
@@ -14,7 +14,7 @@ public enum NotifyError: Error, Equatable {
 }
 
 /// Calendar weekday numbers for `DateComponents.weekday`.
-/// Sunday = 1, Monday = 2, ... Saturday = 7. Monday is 2, not 1 (Tempo F-005).
+/// Sunday = 1, Monday = 2, ... Saturday = 7. Monday is 2, not 1.
 public enum Weekday: Int, Sendable, CaseIterable {
     case sunday = 1, monday, tuesday, wednesday, thursday, friday, saturday
 }
@@ -92,15 +92,15 @@ public enum Notify {
     }
 
     /// Cancels and confirms by re-reading the pending list. iOS returns from
-    /// `removePendingNotificationRequests` before removal finishes (Tempo F-011),
-    /// so a caller must not assume success (F-145). Returns true only when none
-    /// of the ids remain pending after a few short re-checks.
+    /// `removePendingNotificationRequests` before removal finishes, so a caller
+    /// must not assume success. Returns true only when none of the ids remain
+    /// pending after a few short re-checks.
     @discardableResult
     public static func cancel(ids: [String]) async -> Bool {
         guard !ids.isEmpty else { return true }
         center.removePendingNotificationRequests(withIdentifiers: ids)
         let targets = Set(ids)
-        // ponytail: fixed short backoff; Tempo uses the same bounded re-read idea.
+        // Fixed short backoff: keep the API simple until a device shows longer is needed.
         for delayMs in [0, 50, 150, 400] {
             if delayMs > 0 { try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000) }
             if (await pendingIds()).isDisjoint(with: targets) { return true }

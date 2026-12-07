@@ -137,7 +137,7 @@ struct SettingsScreen: View {
                 }
             case .provisional, .authorized:
                 Button("Schedule Monday at 19:00") { scheduleWeekly() }
-                Button("Turn reminders off") { Task { _ = await Notify.cancel(ids: ["weekly-rep"]) } }
+                Button("Turn reminders off") { Task { _ = await Notify.cancel(ids: ["weekly-reminder"]) } }
             }
         }
     }
@@ -155,8 +155,8 @@ struct SettingsScreen: View {
         Task {
             do {
                 try await Notify.scheduleWeekly(
-                    id: "weekly-rep", title: "Time for one rep",
-                    body: "One rep is enough to keep the streak.", weekday: .monday, hour: 19, minute: 0
+                    id: "weekly-reminder", title: "A weekly reminder",
+                    body: "Take a moment for the thing you keep putting off.", weekday: .monday, hour: 19, minute: 0
                 )
                 message = "Scheduled for Monday at 19:00."
             } catch {

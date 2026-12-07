@@ -1,8 +1,10 @@
 # Review pass
 
-Seven reviewers went over the template: six code reviews (app and widget, AccountKit, BillingKit plus TelemetryKit plus NotifyKit, DataKit plus TimerActivityKit, UXKit plus DesignKit, Supabase backend) and one comparison against published SwiftUI templates.
+Six code reviews went over the template: the app target, AccountKit, BillingKit plus TelemetryKit plus NotifyKit, DataKit, UXKit plus DesignKit, and the Supabase backend. A seventh pass compared it against published SwiftUI templates.
 
-CI proves the code compiles and the unit tests pass. It does not prove behaviour on a device. Findings marked OPEN are not fixed.
+CI proves the code compiles and the unit tests pass. It does not prove behaviour on a device. Items under "Open findings" are not fixed.
+
+The Live Activity sample that used to live in `Packages/TimerActivityKit` and `Widget/` was removed as app-specific. It is tagged `sample/live-activity`; `docs/patterns/live-activity.md` says what it taught and how to restore it.
 
 ## Fixed
 
@@ -33,13 +35,6 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - A clean row always takes the server's copy, even with an older clock, which corrects a clock the server clamped.
 - `kind` is validated in `SyncEngine.init`, because it becomes a PostgREST path and an RPC name.
 
-### Timer
-- `drain(activityId:)` removes only the matching taps. A nil id no longer wipes the queue.
-- The queue reports `isShared` and asserts when the App Group suite is missing.
-- Pause and resume do their read-modify-write inside the update chain, so a pause followed by a resume cannot read stale state.
-- `running()` checks `activityState`, so an ended activity is not treated as live. `update()` drops a dead id and `reconcile(keeping:)` ends orphans at launch.
-- `start()` logs the ActivityKit request failure instead of swallowing it.
-
 ### Notifications, telemetry and billing
 - `Notify` installs a foreground delegate, maps provisional permission, validates hour and minute, refuses to schedule while denied, and `cancelAll` verifies through `cancel`.
 - `Telemetry.configure` applies the app's stored consent, `setConsent` works before or after `configure`, and `identify` is gated by consent.
@@ -65,11 +60,9 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - The feedback screen says how far over the limit the text is, and no longer blames the connection for a failure a retry will not fix.
 - Tabs are identified by index, so two tabs with the same title no longer collide.
 
-### App and widget
-- `App/App.entitlements` and `Widget/TimerWidget.entitlements` declare the App Group, and `project.yml` grants it to both targets.
-- `App/PrivacyInfo.xcprivacy` and `Widget/PrivacyInfo.xcprivacy` are resources of their targets.
-- `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` are set for both targets.
-- Focus starts, pauses and ends a Live Activity and drains lock-screen taps on foreground.
+### App
+- `App/PrivacyInfo.xcprivacy` is a resource of the app target.
+- `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` are set.
 - Library writes, deletes and reloads synced rows.
 - Settings wires UXKit (rating, primer, export, feedback), NotifyKit, the analytics consent toggle and account management.
 - `AppConfig` accepts empty analytics and billing keys, rejects placeholder values, and validates `SUPABASE_URL`.
@@ -82,37 +75,29 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - An analytics outage no longer blocks account deletion.
 - `purge-unverified-accounts` skips any account with a live entitlement.
 - `upsert_<kind>_lww` skips rows the table would reject, so one bad id cannot wedge a batch.
-- A second pgTAP file covers the rest of the schema: profile scoping, the entitlement view, feedback, direct item inserts, and the ungranted operations (anon reads, client entitlement writes, analytics mapping writes, anon RPC).
+- Two pgTAP files cover the schema: LWW rules, profile scoping, the entitlement view, feedback, direct item inserts, and the ungranted operations (anon reads, client entitlement writes, analytics mapping writes, anon RPC).
 - `delete-account` accepts a replay only when the requested operation id is recorded for that same account.
 - `purge-unverified-accounts` follows the newest-first listing until it reaches users inside the window, instead of stopping at 10,000 accounts.
 - `account_deletion_operations` has a retention path: a delete grant, an index on `created_at`, and a prune step controlled by `DELETION_LOG_RETENTION_DAYS`.
 - The copyable `items` migration is safe to re-apply.
 
 ### Tooling
-- `tools/rename.py` rewrites the product name, bundle ids, App Group, URL scheme and display name, refuses a dirty tree, and verifies no template value survives.
+- `tools/rename.py` rewrites the product name, bundle ids, URL scheme and display name, plus any App Group derived from the bundle id, refuses a dirty tree, and verifies no template value survives.
 - CI runs on pull requests, cancels superseded runs, has job timeouts, uploads build logs on failure, and uses current action versions.
 
 ## Open findings
 
-Everything below needs either a device, a design decision, or is a documented limitation.
-
-### Needs a device or a decision
-1. **The widget's compact timer can truncate in the Dynamic Island** on long sessions. A compact mode without an hours field is the fix; only a device shows whether it fits.
-2. **Storage objects do not cascade from `auth.users`.** The moment a bucket is added, deletion leaves files behind while still reporting `deleted`. Add a bucket delete plus storage policies, or document the gap.
-3. **The App target has no unit tests.** The clean fix is a small `AppConfig` package, not a hosted test target on a generated project.
-4. **The ordered base migrations are one-shot.** The copyable `items` migration is now re-appliable; the four base files are not, which avoids churn in SQL that has already been verified against a fresh database.
-5. **`Notify.cancel` can delete a newer reminder** scheduled with the same id between the removal and the re-read. A generation token in `userInfo` would fix it.
-6. **Reps use wall-clock elapsed.** A clock change mid-session distorts the number. Documented, not corrected.
-7. **`delete-account` still accepts a decoded, unverified token for a replay**, now bound to the exact operation id belonging to that account. That path cannot delete anything; a JWKS check would remove the exception entirely.
+### Fixable without a device
+1. **Storage objects do not cascade from `auth.users`.** The moment a bucket is added, deletion leaves files behind while still reporting `deleted`. Add a bucket delete plus storage policies, or document the gap.
+2. **The App target has no unit tests.** The clean fix is a small `AppConfig` package, not a hosted test target on a generated project.
+3. **The ordered base migrations are one-shot.** The copyable `items` migration is re-appliable; the four base files are not, which avoids churn in SQL that has already been verified against a fresh database.
+4. **`Notify.cancel` can delete a newer reminder** scheduled with the same id between the removal and the re-read. iOS removes by identifier with no predicate, so a token narrows the window without closing it.
+5. **`delete-account` still accepts a decoded, unverified token for a replay**, now bound to the exact operation id belonging to that account. That path cannot delete anything; a JWKS check would remove the exception entirely.
 
 ### Needs a Mac or a device
-- Whether a lock-screen Pause, Resume or End runs in the app process or the widget's, and whether the queued tap reaches the app after a cold launch.
-- Whether the Dynamic Island count-up aligns once overtime starts.
-- Whether the second `staleDate` boundary renders after the app is backgrounded.
 - RevenueCat purchase, restore and Ask to Buy with real keys.
 - PostHog delivery and opt-out behaviour.
 - Sign in with Apple on a real Apple ID, including the nonce round trip.
-- The App Group actually crossing processes.
 - The first real run of the sync integration test.
 
 ## Patterns worth copying from other projects
@@ -125,7 +110,7 @@ Found while looking for earlier art. Each is a real file, not a suggestion inven
 - **Template renaming:** `JohnSundell/SwiftPlate` `main.swift` (MIT) is the token-replacement mechanism. For structured edits, fastlane's `update_app_identifier`, `update_app_group_identifiers` and `update_url_schemes` actions parse the plist and project instead of using `sed`. Since this template uses XcodeGen, the rename is mostly `project.yml`, which is what `tools/rename.py` edits.
 - **`captureException` and MetricKit:** `PostHog/posthog-ios` `PostHogSDK.swift` (MIT) confirms `captureException` respects opt-out, so the existing consent gate already covers it. `duckduckgo/apple-browsers` `HangMetricsSubscriber.swift` (Apache-2.0) shows the minimal MetricKit subscriber, including `processPastPayloads()` on launch and foreground.
 - **StoreKit without a sandbox account:** `RevenueCat/purchases-ios` ships a `.storekit` file and a shared scheme that references it, plus `PaywallView` and `CustomerCenterView` usage in `SampleCat`. XcodeGen does not emit the scheme's `StoreKitConfigurationFileReference`, so that part is manual.
-- **Cheaper iOS CI:** `duckduckgo/apple-browsers` `.github/workflows/ios_pr_checks.yml` (Apache-2.0) builds app and packages in one macOS job, caches `SourcePackages` keyed on `Package.resolved`, and uploads `.xcresult` on failure. Ten parallel macOS jobs for one template is more expensive than it needs to be.
+- **Cheaper iOS CI:** `duckduckgo/apple-browsers` `.github/workflows/ios_pr_checks.yml` (Apache-2.0) builds app and packages in one macOS job, caches `SourcePackages` keyed on `Package.resolved`, and uploads `.xcresult` on failure. A macOS job per package for one template is more expensive than it needs to be.
 
 ## What the public comparison says is missing
 
@@ -135,8 +120,7 @@ Ranked by cost to a new production app:
 2. Dashboard-editable paywalls. RevenueCat Paywalls plus a `.storekit` file removes a sandbox account and an app update from every price-copy test.
 3. Dependency injection and snapshot tests for sync clocks, the billing queue and the paywall.
 4. Lint, format and Danger gates.
-5. Push, so a suspended app can flip its own Live Activity.
-6. Onboarding, What's New and a developer menu as screens rather than docs.
-7. Feature flags for a remote kill switch.
-8. A TestFlight upload path.
-
+5. Onboarding, What's New and a developer menu as screens rather than docs.
+6. Feature flags for a remote kill switch.
+7. A TestFlight upload path.
+8. A home screen widget sample. The template has none: the removed sample was a Live Activity, which is a different target shape and a different refresh model.

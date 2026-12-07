@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Rename this template for a new app in one pass.
 
-    python3 tools/rename.py --name Tempo --bundle-id com.zey.tempo --dry-run
-    python3 tools/rename.py --name Tempo --bundle-id com.zey.tempo --display-name "Tempo Focus"
+    python3 tools/rename.py --name MyApp --bundle-id com.you.myapp --dry-run
+    python3 tools/rename.py --name MyApp --bundle-id com.you.myapp --display-name "My App"
 
-Rewrites the product name, bundle id (the widget keeps its `.widget` suffix), the
-App Group id (`group.<bundle id>`), the URL scheme and the display name in every
-text file, then verifies that no old value survives.
+Rewrites the product name, bundle ids (including a `.widget` suffix if present),
+the URL scheme and the display name in every text file, then verifies that no old
+value survives. An App Group id written as `group.<bundle id>` is rewritten by the
+same bundle id rule.
 
 Refuses to run on a dirty working tree unless --force is passed, so a bad rename
 can be reviewed with `git diff` or thrown away with `git checkout .`.
@@ -49,7 +50,7 @@ def validate(args) -> str | None:
         return "--bundle-id still uses the example prefix"
     scheme = args.scheme or args.name.lower()
     if not re.fullmatch(r"[a-z][a-z0-9+.-]*", scheme):
-        return "--scheme must be a lowercase URL scheme, for example tempo"
+        return "--scheme must be a lowercase URL scheme, for example myapp"
     return None
 
 
@@ -68,8 +69,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--name", required=True, help="product name, no spaces, for example Tempo")
-    parser.add_argument("--bundle-id", required=True, help="new bundle id, for example com.zey.tempo")
+    parser.add_argument("--name", required=True, help="product name, no spaces, for example MyApp")
+    parser.add_argument("--bundle-id", required=True, help="new bundle id, for example com.you.myapp")
     parser.add_argument("--display-name", help="App Store display name, defaults to --name")
     parser.add_argument("--scheme", help="URL scheme, defaults to the lowercase --name")
     parser.add_argument("--force", action="store_true", help="run even with uncommitted changes")
@@ -168,7 +169,7 @@ def main() -> int:
             print(f"  {line}", file=sys.stderr)
         return 1
 
-    print("\nNo template values left. Next: regenerate the project, sign in Xcode, and update the App Group in the developer portal.")
+    print("\nNo template values left. Next: regenerate the project, sign in Xcode, and register any capabilities you use in the developer portal.")
     return 0
 
 

@@ -3,8 +3,8 @@ import DesignKit
 import NotifyKit
 
 /// Shown before the one-time system prompt. "Not now" never calls the system prompt,
-/// so the user can still say yes later. Timings from Tempo's primer: the lines fade in at
-/// 320 ms and 480 ms over 240 ms. Reduce motion shows everything at once.
+/// so the user can still say yes later. The copy lines fade in at 320 ms and
+/// 480 ms over 240 ms. Reduce motion shows everything at once.
 public struct NotificationPrimer: View {
     let title: String
     let message: String
@@ -65,7 +65,7 @@ public struct NotificationPrimer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
         .onAppear {
-            // Reduce motion is read once at open so a late flip cannot replay the entrance (Tempo F-070).
+            // Reduce motion is read once at open so a late flip cannot replay the entrance.
             withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.55)) { shown = true }
         }
     }

@@ -1,8 +1,7 @@
 import Foundation
 import PostHog
 
-/// PostHog wrapper. Opted out until the user consents. Ported from Tempo
-/// `src/shared/lib/posthog.ts` and `src/shared/constants/posthog.ts`.
+/// PostHog wrapper. Opted out until the user consents.
 ///
 /// Call order does not matter: `setConsent` and `identify` may run before
 /// `configure`, and the stored values are applied once the SDK is set up.

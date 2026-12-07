@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Port of tempo/mobile/src/shared/lib/motion.ts.
+/// Motion tokens: shared durations and curves so screens feel related.
 /// Every helper takes `reduceMotion` (read `@Environment(\.accessibilityReduceMotion)`)
 /// and returns nil when it is on, so `withAnimation(nil)` / `.animation(nil)` jumps instantly.
 public enum Motion {

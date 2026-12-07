@@ -1,6 +1,6 @@
 # Onboarding pattern
 
-An app-agnostic onboarding flow, distilled from Tempo's onboarding screen and its PostHog funnel. The goal is to get a new user to the first real use of the app, not to explain every feature.
+An app-agnostic onboarding flow, built from a production app and its PostHog funnel. The goal is to get a new user to the first real use of the app, not to explain every feature.
 
 ## Step order
 
@@ -10,7 +10,7 @@ An app-agnostic onboarding flow, distilled from Tempo's onboarding screen and it
 | 2 | Goal | `goal` | The user picks what they want from the app. Every later screen can reflect it back, which is what makes the reveal feel personal. |
 | 3 | Rhythm | `rhythm` | When and how often they plan to use it. This feeds the reminder time and sets a realistic habit size. Default to a small target; a big first target is the most common reason people stop. |
 | 4 | App-specific question (optional) | `context` | One question that sharpens the plan, such as the main obstacle. Drop it if the answer does not change anything later. |
-| 5 | First use (optional) | `sample` | A short guided run of the core action. Gate it with a flag; Tempo shipped with it off and kept the step id so the funnel stays comparable. |
+| 5 | First use (optional) | `sample` | A short guided run of the core action. Gate it with a flag; one production app shipped with it off and kept the step id so the funnel stays comparable. |
 | 6 | Reminder | `reminder` | Show `NotificationPrimer` with the time chosen in step 3. Only "Enable" triggers the system prompt. "Not now" keeps the one-time system prompt for later. Skip the step when permission is already determined. |
 | 7 | Personalized reveal | `reveal` | Restate the goal and rhythm as a plan ("3 sessions a week, mornings"). A short "building your plan" pause (about 1.5 s, instant with reduce motion) makes it read as computed. Never show fake numbers. |
 | 8 | Paywall | `paywall` | Shown last, after the user has invested answers and seen their plan. Always has a clear way to continue free. See `paywall.md`. |

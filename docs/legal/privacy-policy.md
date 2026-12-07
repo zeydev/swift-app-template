@@ -35,8 +35,8 @@ Questions or requests: **{{CONTACT_EMAIL}}**
 <!-- OPTIONAL: public feedback board. Delete if unused. -->
 **Public feedback board.** The App can open a public feedback board hosted by [VENDOR] at [URL]. We do not send your account details or app content to it. If you post, vote, or comment, [VENDOR] receives that content and may collect your IP address, device and browser information, and cookies. Posts are public. Do not post personal or sensitive information. [VENDOR]'s privacy policy applies to its processing.
 
-<!-- OPTIONAL: push notifications or Live Activities. Delete if unused. -->
-**Push and Live Activity data.** If you allow it, the App registers a push token with our backend so we can [send notifications / update a Live Activity on your lock screen]. The stored record includes the token, your account identifier, the push environment, and [list fields]. We delete the record [WHEN].
+<!-- OPTIONAL: push notifications. Delete if unused. -->
+**Push notification data.** If you allow it, the App registers a push token with our backend so we can send notifications. The stored record includes the token, your account identifier, the push environment, and [list fields]. We delete the record [WHEN].
 
 Local reminders that the App schedules on your device stay on your device and are not sent to us.
 

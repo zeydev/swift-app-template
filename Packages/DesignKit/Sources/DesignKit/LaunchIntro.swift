@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Port of tempo/mobile/src/shared/components/LaunchIntro.tsx.
+/// Wordmark intro that hands off from the launch screen into the app.
 /// The logo starts at `nativeSize` (must equal the launch screen image size so the
 /// hand-off has no jump), shrinks into the header lockup while the wordmark reveals,
 /// then fades out once `isReady` (or after a 5s cap) and calls `onFinished`.
@@ -65,7 +65,7 @@ public struct LaunchIntro<Logo: View>: View {
             try? await Task.sleep(for: .seconds(maxWait))
             capReached = true
         }
-        // F-072: a reduce-motion flip mid-animation must still finish the intro, never skip it.
+        // A reduce-motion flip mid-animation must still finish the intro, never skip it.
         .onChange(of: reduceMotion) { _, on in if on { finishIntro() } }
         .task(id: shouldFade) {
             guard shouldFade, !fading else { return }

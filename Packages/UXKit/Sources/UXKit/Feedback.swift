@@ -75,7 +75,7 @@ public struct FeedbackView: View {
             }
             if let boardURL, boardURL.scheme == "https" {
                 Section {
-                    // Tempo TEM-321: the disclosure sits before the action, not after it.
+                    // The disclosure sits before the action, not after it.
                     Text(boardDisclosure).font(theme.body(size: 13)).foregroundStyle(theme.textMuted)
                     // ponytail: openURL leaves for Safari; wrap SFSafariViewController if the board must stay in-app.
                     Button("Open feedback board") { openURL(boardURL) }

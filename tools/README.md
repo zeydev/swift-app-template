@@ -2,17 +2,17 @@
 
 ## rename.py
 
-Renames the template for a new app. It rewrites the product name, the app and widget bundle ids, the App Group id, the URL scheme and the display name in every text file, then checks that no template value survives.
+Renames the template for a new app. It rewrites the product name, the bundle ids, the URL scheme and the display name in every text file, then checks that no template value survives.
 
 ```sh
-python3 tools/rename.py --name Tempo --bundle-id com.zey.tempo --dry-run
-python3 tools/rename.py --name Tempo --bundle-id com.zey.tempo --display-name "Tempo Focus" --scheme tempo
+python3 tools/rename.py --name MyApp --bundle-id com.you.myapp --dry-run
+python3 tools/rename.py --name MyApp --bundle-id com.you.myapp --display-name "My App" --scheme myapp
 ```
 
 - It refuses to run on a dirty working tree unless you pass `--force`, so a bad rename is one `git checkout .` away from undone.
 - `--dry-run` prints every file it would touch and writes nothing.
-- The widget bundle id keeps its `.widget` suffix, and the App Group becomes `group.<bundle id>`.
-- After it runs, regenerate the project with `xcodegen` and register the new App Group on both App IDs in the developer portal.
+- The bundle id rule also rewrites a `.widget` suffix and an App Group `group.<bundle id>` if your app adds them later.
+- After it runs, regenerate the project with `xcodegen`, and register any capabilities you use in the developer portal.
 
 ## asc.py
 

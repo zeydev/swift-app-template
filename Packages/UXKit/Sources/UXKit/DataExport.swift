@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Writes an export to a real temp file so ShareLink shares a file, not pasted text (Tempo F-077).
+/// Writes an export to a real temp file so ShareLink shares a file, not pasted text.
 public enum DataExport {
     public static func writeJSON<T: Encodable>(_ value: T, name: String) throws -> URL {
         let encoder = JSONEncoder()

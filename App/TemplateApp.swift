@@ -5,7 +5,6 @@ import DesignKit
 import NotifyKit
 import SwiftUI
 import TelemetryKit
-import TimerActivityKit
 import UXKit
 
 /// Reads the contract keys that Info.plist fills in from Config.xcconfig.
@@ -53,83 +52,10 @@ struct AppConfig {
     }
 }
 
-/// One focus rep. Owns the Live Activity so the lock screen and the app agree.
-@MainActor @Observable
-final class FocusSession {
-    private let activity = TimerActivityController()
-    private(set) var startedAt: Date?
-    private(set) var isPaused = false
-    private(set) var pausedElapsed = 0
-    private(set) var idleElapsed = 0
-    private(set) var activityId: String?
-    let targetSeconds = 25 * 60
-
-    var isRunning: Bool { startedAt != nil }
-    var isOpen: Bool { activityId != nil }
-
-    var elapsed: Int {
-        guard let startedAt, !isPaused else { return isPaused ? pausedElapsed : idleElapsed }
-        return max(0, Int(Date().timeIntervalSince(startedAt)))
-    }
-
-    @discardableResult
-    func start() async -> String? {
-        startedAt = Date()
-        isPaused = false
-        pausedElapsed = 0
-        idleElapsed = 0
-        activityId = await activity.start(
-            title: "Focus", accentHex: "#A33028", targetSeconds: targetSeconds
-        )
-        return activityId
-    }
-
-    func pause() async {
-        guard isRunning, !isPaused else { return }
-        pausedElapsed = elapsed
-        isPaused = true
-        await activity.pause()
-    }
-
-    func resume() async {
-        guard isRunning, isPaused else { return }
-        startedAt = Date().addingTimeInterval(-TimeInterval(pausedElapsed))
-        isPaused = false
-        await activity.resume()
-    }
-
-    func stop() async {
-        idleElapsed = elapsed
-        startedAt = nil
-        isPaused = false
-        pausedElapsed = 0
-        activityId = nil
-        await activity.end()
-    }
-
-    /// Ends activities that survived a crash. The demo does not persist the
-    /// activity id, so anything still running belongs to a dead session.
-    func reconcile() async {
-        await activity.reconcile(keeping: nil)
-    }
-
-    /// Replays lock-screen taps recorded while the app was not running.
-    func applyPendingTaps() async {
-        for tap in activity.drainPendingActions(for: activityId) {
-            switch tap.kind {
-            case .pause: await pause()
-            case .resume: await resume()
-            case .end: await stop()
-            }
-        }
-    }
-}
-
 @main
 struct TemplateApp: App {
     @State private var account: AccountService
     @State private var billing: BillingService
-    @State private var focus = FocusSession()
     private let store: LocalStore?
     private let sync: SyncEngine?
     @State private var showIntro = true
@@ -170,15 +96,13 @@ struct TemplateApp: App {
                 if let store {
                     SlidingTabShell(
                         tabs: [
-                            TabItem("Focus", systemImage: "timer"),
                             TabItem("Library", systemImage: "books.vertical"),
                             TabItem("Settings", systemImage: "gearshape"),
                         ],
                         selection: $tab
                     ) { index in
                         switch index {
-                        case 0: RepScreen(session: focus)
-                        case 1: LibraryScreen(store: store, sync: sync)
+                        case 0: LibraryScreen(store: store, sync: sync)
                         default: SettingsScreen(account: account, billing: billing, store: store, sync: sync)
                         }
                     }
@@ -192,8 +116,7 @@ struct TemplateApp: App {
                 }
             }
             .onOpenURL { url in Task { await account.handleOpenURL(url) } }
-            .preferredColorScheme(.light)   // TempoTheme is light only
-            .task { await focus.reconcile() }
+            .preferredColorScheme(.light)   // DefaultTheme is light only. Drop this when your theme supports dark mode.
             .onChange(of: account.userId, initial: true) { _, userId in
                 // The restore pass emits nil before the stored session lands.
                 if account.isRestoringSession && userId == nil { return }
@@ -209,7 +132,6 @@ struct TemplateApp: App {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 Task {
-                    await focus.applyPendingTaps()
                     try? await sync?.sync()
                 }
             }
@@ -224,58 +146,6 @@ struct Item: SyncRecord {
     static let kind = "items"
     let id: String
     var title: String
-}
-
-private struct RepScreen: View {
-    let session: FocusSession
-    @Environment(\.theme) private var theme
-    @Environment(\.requestReview) private var requestReview
-
-    var body: some View {
-        VStack(spacing: 20) {
-            Text(session.isRunning ? "Focus rep" : "Ready")
-                .font(theme.display(size: 26))
-                .foregroundStyle(theme.text)
-            TimelineView(.periodic(from: .now, by: 1)) { _ in
-                Text(session.isRunning ? formatRemaining(session.targetSeconds - session.elapsed) : "25:00")
-                    .font(.system(size: 54, weight: .medium, design: .monospaced))
-                    .foregroundStyle(session.isPaused ? theme.textMuted : theme.text)
-                    .monospacedDigit()
-            }
-            if session.isRunning {
-                HStack(spacing: 12) {
-                    Button(session.isPaused ? "Resume" : "Pause") {
-                        Task {
-                            if session.isPaused { await session.resume() } else { await session.pause() }
-                        }
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    Button("End") {
-                        Task {
-                            await session.stop()
-                            rateAfterRep()
-                        }
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                }
-            } else {
-                Button("Start rep") { Task { await session.start() } }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
-            Text(session.isOpen ? "Live Activity running" : "No Live Activity")
-                .font(theme.body(size: 12))
-                .foregroundStyle(theme.textMuted)
-        }
-        .padding(24)
-    }
-
-    /// Asked after a finished rep, never from a button: iOS ignores a review
-    /// request that looks like an in-app prompt for it.
-    private func rateAfterRep() {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        // The demo has no account here, so the guest owner keeps the state.
-        if RatingPrompt(ownerId: nil).positiveMoment(appVersion: version) { requestReview() }
-    }
 }
 
 private struct LibraryScreen: View {

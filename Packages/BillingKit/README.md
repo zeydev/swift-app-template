@@ -1,6 +1,6 @@
 # BillingKit
 
-RevenueCat wrapper. Ported from Tempo `src/modules/revenueCat.ts`, `src/shared/lib/premium.ts` and `src/shared/lib/revenueCatKey.ts`.
+RevenueCat wrapper: one `premium` entitlement, identity tied to the Supabase user, and a serial queue so a sign-out cannot interleave with a purchase.
 
 ```swift
 let billing = BillingService(apiKey: revenueCatKey)    // REVENUECAT_API_KEY

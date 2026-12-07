@@ -19,26 +19,26 @@ public struct HapticPattern: Sendable {
     public let events: [Event]
     public init(_ events: [Event]) { self.events = events }
 
-    /// Light single tap (Tempo "start").
+    /// Light single tap, for a press or a small step.
     public static let tap = HapticPattern([.init(0.4, 0.6, at: 0)])
-    /// Double pulse (Tempo "urge").
+    /// Double pulse, for a warning or a nudge.
     public static let double = HapticPattern([.init(0.6, 0.5, at: 0), .init(0.75, 0.5, at: 0.15)])
-    /// Rising trio (Tempo "surfComplete").
+    /// Rising trio, for a completed hold or a build.
     public static let rising = HapticPattern([
         .init(0.4, 0.4, at: 0), .init(0.62, 0.55, at: 0.1), .init(0.85, 0.7, at: 0.22),
     ])
-    /// Heavy single (Tempo "complete").
+    /// Heavy single, for a finished action.
     public static let heavy = HapticPattern([.init(1.0, 0.7, at: 0)])
-    /// Escalating build then heavy hit (Tempo "return").
+    /// Escalating build then a heavy hit, for a reward.
     public static let build = HapticPattern([
         .init(0.35, 0.3, at: 0), .init(0.55, 0.4, at: 0.1),
         .init(0.75, 0.55, at: 0.22), .init(1.0, 0.8, at: 0.38),
     ])
 }
 
-/// Port of tempo/mobile/modules/inline/HapticEngine.swift without Expo.
-// VERIFY: `@unchecked Sendable` is sound because stateLock guards the budget and player,
-// matching Tempo. If strict concurrency complains about the handlers, mark them `@Sendable`.
+/// Core Haptics player with a per-second budget and an impact fallback.
+// VERIFY: `@unchecked Sendable` is sound because stateLock guards the budget and player.
+// If strict concurrency complains about the handlers, mark them `@Sendable`.
 public final class HapticEngine: @unchecked Sendable {
     public static let shared = HapticEngine()
 

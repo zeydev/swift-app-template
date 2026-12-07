@@ -25,20 +25,21 @@ public extension Theme {
     }
 }
 
-/// Tempo palette (tempo/mobile/src/shared/lib/colors.ts). Light only, like Tempo.
+/// The default palette: warm paper, dark ink, one ember accent. Light only, so
+/// `TemplateApp` pins the color scheme. Supply your own `Theme` for anything else.
 /// `positive` and `warning` are darkened for text use: the lighter originals were
 /// 3.76:1 and 3.45:1 on `background`, under the 4.5:1 AA floor.
-public struct TempoTheme: Theme {
+public struct DefaultTheme: Theme {
     public init() {}
-    public var background: Color { Color(hex: 0xF8F2E6) }  // paper
-    public var surface: Color { Color(hex: 0xFDF8F0) }     // paper-lift
-    public var text: Color { Color(hex: 0x1E1714) }        // ink
-    public var textMuted: Color { Color(hex: 0x6F6860) }   // ink-soft-strong, 4.92:1 on paper
+    public var background: Color { Color(hex: 0xF8F2E6) }
+    public var surface: Color { Color(hex: 0xFDF8F0) }
+    public var text: Color { Color(hex: 0x1E1714) }
+    public var textMuted: Color { Color(hex: 0x6F6860) }   // 4.92:1 on background
     public var rule: Color { Color(hex: 0xDDD4C4) }
-    public var accent: Color { Color(hex: 0xA33028) }      // ember
-    public var positive: Color { Color(hex: 0x4A7156) }    // sage, 5.0:1 on paper
-    public var warning: Color { Color(hex: 0x855F38) }     // clay, 5.1:1 on paper
-    public var danger: Color { Color(hex: 0xC2380A) }      // rust
+    public var accent: Color { Color(hex: 0xA33028) }
+    public var positive: Color { Color(hex: 0x4A7156) }    // 5.0:1 on background
+    public var warning: Color { Color(hex: 0x855F38) }     // 5.1:1 on background
+    public var danger: Color { Color(hex: 0xC2380A) }
     public func display(size: CGFloat) -> Font {
         scaled(size, .title2, weight: .medium, design: .serif)
     }
@@ -58,7 +59,7 @@ public extension Color {
 }
 
 private struct ThemeKey: EnvironmentKey {
-    static let defaultValue: any Theme = TempoTheme()
+    static let defaultValue: any Theme = DefaultTheme()
 }
 
 public extension EnvironmentValues {

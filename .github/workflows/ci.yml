@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pkg: [DesignKit, AccountKit, DataKit, BillingKit, TelemetryKit, NotifyKit, UXKit, TimerActivityKit]
+        pkg: [DesignKit, AccountKit, DataKit, BillingKit, TelemetryKit, NotifyKit, UXKit]
     steps:
       - uses: actions/checkout@v7
       - name: Build and test
@@ -41,7 +41,7 @@ jobs:
           if-no-files-found: ignore
 
   app:
-    name: App + Widget
+    name: App
     runs-on: macos-15
     timeout-minutes: 25
     steps:
