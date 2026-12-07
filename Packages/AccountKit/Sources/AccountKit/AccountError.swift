@@ -55,7 +55,6 @@ public enum AccountError: LocalizedError, Equatable, Sendable {
 public enum AuthCallbackKind: Equatable, Sendable {
   case confirmation  // <scheme>://auth/callback (email confirm, email change, OAuth)
   case recovery      // <scheme>://reset-password, or any callback with type=recovery
-
   /// Accepts only `<scheme>://auth/callback` and `<scheme>://reset-password`, with no user, password or port.
   public static func detect(_ url: URL, scheme: String) -> AuthCallbackKind? {
     guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -80,6 +79,29 @@ public enum AuthCallbackKind: Equatable, Sendable {
     let names = Set((parts.queryItems ?? []).map(\.name)
       + (URLComponents(string: "?" + (parts.fragment ?? ""))?.queryItems ?? []).map(\.name))
     return !names.isDisjoint(with: ["access_token", "refresh_token", "token_type"])
+  }
+}
+
+/// The `type` Supabase recorded when it sent the link. Verifying a token with the
+/// wrong type fails even when the token itself is valid, which is why an invite
+/// or email-change link used to read as "expired".
+public enum AuthLinkType: Equatable, Sendable {
+  case signup, invite, magicLink, recovery, emailChange
+
+  /// Reads `type` from the query or the fragment. nil means the link did not say.
+  static func detect(_ url: URL) -> AuthLinkType? {
+    guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+    let query = parts.queryItems?.first { $0.name == "type" }?.value
+    let fragment = URLComponents(string: "?" + (parts.fragment ?? ""))?
+      .queryItems?.first { $0.name == "type" }?.value
+    switch (query ?? fragment)?.lowercased() {
+    case "signup": return .signup
+    case "invite": return .invite
+    case "magiclink": return .magicLink
+    case "recovery": return .recovery
+    case "email_change": return .emailChange
+    default: return nil
+    }
   }
 }
 

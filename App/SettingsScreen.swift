@@ -14,6 +14,7 @@ struct SettingsScreen: View {
     let account: AccountService
     let billing: BillingService
     let store: LocalStore
+    let sync: SyncEngine?
 
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
@@ -88,8 +89,13 @@ struct SettingsScreen: View {
                 Button("Sign out") { run { try await account.signOut() } }
                 Button("Delete account", role: .destructive) {
                     Task {
+                        // Capture the owner first: deleteAccount signs the user out.
+                        let owner = account.userId
                         switch await account.deleteAccount() {
-                        case .deleted: message = "Account deleted."
+                        case .deleted:
+                            if let owner { try? store.deleteAll(owner: owner) }
+                            try? await sync?.ownerChanged(nil)
+                            message = "Account deleted."
                         case .notDeleted(let reason): message = reason
                         case .unknown: message = "Deletion status unknown. Try again."
                         }

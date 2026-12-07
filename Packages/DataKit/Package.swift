@@ -19,6 +19,9 @@ let package = Package(
       ],
       swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
     ),
-    .testTarget(name: "DataKitTests", dependencies: ["DataKit"]),
+    .testTarget(
+      name: "DataKitTests",
+      dependencies: ["DataKit", .product(name: "Supabase", package: "supabase-swift")]
+    ),
   ]
 )

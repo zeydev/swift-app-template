@@ -83,6 +83,38 @@ final class LocalStoreTests: XCTestCase {
     XCTAssertTrue(try store.fetchAll(Note.self).isEmpty)
   }
 
+  func testDeleteAllRemovesOneOwnerOnly() throws {
+    let store = try LocalStore(path: nil)
+    try store.setOwner("user-a")
+    try store.save(Note(id: "a1", title: "a"))
+    try store.setOwner("user-b")
+    try store.save(Note(id: "b1", title: "b"))
+
+    try store.setOwner("user-a")
+    try store.deleteAll(owner: "user-a")
+    XCTAssertTrue(try store.fetchAll(Note.self).isEmpty)
+
+    try store.setOwner("user-b")
+    XCTAssertEqual(try store.fetchAll(Note.self).map(\.id), ["b1"], "another account's rows survive")
+  }
+
+  func testPushedRowCarriesItsOwner() throws {
+    let store = try LocalStore(path: nil)
+    try store.setOwner("user-a")
+    try store.save(Note(id: "a1", title: "a"))
+
+    let row = try XCTUnwrap(store.dirtyRows(kind: Note.kind, owner: "user-a").first)
+    let data = try JSONEncoder().encode(row)
+    let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+
+    // The server refuses a row whose user_id disagrees with the caller. Sending
+    // the owner is what turns a cross-account write into an error.
+    XCTAssertEqual(json["user_id"] as? String, "user-a")
+    XCTAssertEqual(json["id"] as? String, "a1")
+    XCTAssertNotNil(json["payload"])
+    XCTAssertNotNil(json["client_updated_at"])
+  }
+
   func testUnreadableRowsAreQuarantinedAndHealedByALaterVersion() throws {
     let store = try LocalStore(path: nil)
     try store.save(ShapeV1(id: "x", a: "old"))

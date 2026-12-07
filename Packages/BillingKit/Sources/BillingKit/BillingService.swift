@@ -11,6 +11,9 @@ public enum BillingError: Error, Equatable {
     case pending
     case nothingToRestore
     case noOffering
+    /// The RevenueCat identity does not match the signed-in account yet, so a
+    /// purchase would attach to the anonymous id and never reach the backend.
+    case identityNotReady
 }
 
 /// One paywall row, built from the current RevenueCat offering.
@@ -37,6 +40,9 @@ public final class BillingService {
 
     @ObservationIgnored private var rcPackages: [String: Package] = [:]
     @ObservationIgnored private var warnedAboutEntitlement = false
+    /// The RevenueCat user id the app expects. Set by `identify`, checked before
+    /// every purchase.
+    @ObservationIgnored private var expectedUserId: String?
     @ObservationIgnored private var tail: Task<Void, Never>?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
 
@@ -75,6 +81,7 @@ public final class BillingService {
     /// anonymous RevenueCat id. `isPremium` keeps its last verified value.
     @discardableResult
     public func identify(userId: String?) async -> Bool {
+        expectedUserId = userId
         guard isConfigured else { return false }
         do {
             try await enqueue { [self] in
@@ -129,6 +136,12 @@ public final class BillingService {
         guard isConfigured else { throw BillingError.notConfigured }
         do {
             try await enqueue { [self] in
+                // Refuse to buy on the anonymous id. The store would charge, the
+                // app would show premium from local CustomerInfo, and the webhook
+                // would ignore a non-UUID id, so the backend would never learn.
+                guard let expectedUserId, Purchases.shared.appUserID == expectedUserId else {
+                    throw BillingError.identityNotReady
+                }
                 guard let pkg = rcPackages[packageId] else { throw BillingError.packageNotFound(packageId) }
                 let result = try await Purchases.shared.purchase(package: pkg)
                 if result.userCancelled { throw BillingError.cancelled }

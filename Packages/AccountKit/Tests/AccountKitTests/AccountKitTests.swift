@@ -42,6 +42,15 @@ final class AccountKitTests: XCTestCase {
     XCTAssertEqual(map("weird", 500, "db password is hunter2"), .generic("fallback"))
   }
 
+  func testLinkType() {
+    XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x&type=signup")!), .signup)
+    XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x&type=invite")!), .invite)
+    XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x&type=magiclink")!), .magicLink)
+    XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://reset-password?token_hash=x&type=recovery")!), .recovery)
+    XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback#type=email_change&token_hash=x")!), .emailChange)
+    XCTAssertNil(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x")!))
+  }
+
   func testDeletionParsing() {
     func parse(_ status: Int?, _ json: String?, id: String = "op-1") -> DeletionOutcome {
       DeletionOutcome.parse(status: status, body: json.map { Data($0.utf8) }, operationId: id)

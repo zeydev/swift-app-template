@@ -127,17 +127,18 @@ public final class AccountService {
     let tokenHash = items.first { $0.name == "token_hash" }?.value
     let hasCode = items.contains { $0.name == "code" }
     guard tokenHash != nil || hasCode else { linkError = .linkInvalid; return }
+    let linkType = AuthLinkType.detect(url) ?? (kind == .recovery ? .recovery : .signup)
     do {
       try await establishing("Could not verify this link. Request a new link and try again.") {
         if let tokenHash {
-          // VERIFY: EmailOTPType case names in v2.
-          let type: EmailOTPType = kind == .recovery ? .recovery : .email
-          _ = try await self.client.auth.verifyOTP(tokenHash: tokenHash, type: type)
+          // The token was issued for a specific type; verifying it as anything
+          // else fails even when the token is still valid.
+          _ = try await self.client.auth.verifyOTP(tokenHash: tokenHash, type: linkType.otpType)
         } else {
           _ = try await self.client.auth.session(from: url)  // PKCE code exchange
         }
       }
-      if kind == .recovery { isRecoveringPassword = true }
+      if linkType == .recovery { isRecoveringPassword = true }
       linkError = nil
     } catch {
       // ponytail: every link failure reads as "request a new link"; the provider reason is never shown.
@@ -264,6 +265,21 @@ public final class AccountService {
       return .map(code: errorCode.rawValue, status: response.statusCode, message: message, isOffline: false, fallback: fallback)
     }
     return .generic(fallback)
+  }
+}
+
+// MARK: - Link type mapping
+
+extension AuthLinkType {
+  /// The OTP type Supabase issued the link for.
+  var otpType: EmailOTPType {
+    switch self {
+    case .signup: return .signup
+    case .invite: return .invite
+    case .magicLink: return .magiclink
+    case .recovery: return .recovery
+    case .emailChange: return .emailChange
+    }
   }
 }
 

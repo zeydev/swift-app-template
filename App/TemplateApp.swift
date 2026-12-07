@@ -179,7 +179,7 @@ struct TemplateApp: App {
                         switch index {
                         case 0: RepScreen(session: focus)
                         case 1: LibraryScreen(store: store, sync: sync)
-                        default: SettingsScreen(account: account, billing: billing, store: store)
+                        default: SettingsScreen(account: account, billing: billing, store: store, sync: sync)
                         }
                     }
                 } else {

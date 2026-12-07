@@ -69,6 +69,14 @@ public final class LocalStore: Sendable {
     ownerGeneration.withLock { $0 += 1 }
   }
 
+  /// Removes every row for one owner, across all kinds. Call it once the server
+  /// account is gone, so the device does not keep a copy of a deleted user's data.
+  public func deleteAll(owner: String) throws {
+    try db.write { db in
+      try db.execute(sql: "DELETE FROM records WHERE owner_id = ?", arguments: [owner])
+    }
+  }
+
   /// Signed-out rows left behind because the account already had data.
   public func localLeftoverCount() throws -> Int {
     guard ownerId != Self.localOwner else { return 0 }
