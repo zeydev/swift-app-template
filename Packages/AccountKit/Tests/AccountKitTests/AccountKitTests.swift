@@ -48,6 +48,7 @@ final class AccountKitTests: XCTestCase {
     XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x&type=magiclink")!), .magicLink)
     XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://reset-password?token_hash=x&type=recovery")!), .recovery)
     XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback#type=email_change&token_hash=x")!), .emailChange)
+    XCTAssertEqual(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x&type=email")!), .genericEmail)
     XCTAssertNil(AuthLinkType.detect(URL(string: "myapp://auth/callback?token_hash=x")!))
   }
 

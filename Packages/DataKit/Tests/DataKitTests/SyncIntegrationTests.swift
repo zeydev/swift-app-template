@@ -32,13 +32,17 @@ private struct RemoteParams: Encodable { let rows: [RemoteRow] }
 ///
 /// It is skipped unless you point it at a throwaway project:
 ///
-///     supabase start                       # local stack, confirmations off by default
+///     supabase db reset                   # apply every migration first
+///     supabase start
 ///     SYNC_TEST_SUPABASE_URL=http://127.0.0.1:54321 \
-///     SYNC_TEST_SUPABASE_ANON_KEY=<the local anon key> \
+///     SYNC_TEST_SUPABASE_ANON_KEY=<local anon key> \
+///     SYNC_TEST_SUPABASE_SERVICE_KEY=<local service key> \
 ///     xcodebuild test -scheme DataKit -destination 'platform=iOS Simulator,name=iPhone 16'
 ///
-/// It creates one throwaway user and its rows. Do not point it at a project with
-/// real users and real data.
+/// This repo turns email confirmation on, so the service key is what lets the
+/// test create a confirmed user. Without it the test skips rather than fails.
+/// Each run creates one throwaway user; the teardown deletes it, and deleting the
+/// user cascades its rows.
 final class SyncIntegrationTests: XCTestCase {
   func testPushPullAndConflict() async throws {
     let env = ProcessInfo.processInfo.environment
@@ -47,19 +51,35 @@ final class SyncIntegrationTests: XCTestCase {
           let url = URL(string: rawURL) else {
       throw XCTSkip("Set SYNC_TEST_SUPABASE_URL and SYNC_TEST_SUPABASE_ANON_KEY to run the sync integration test.")
     }
+    let serviceKey = env["SYNC_TEST_SUPABASE_SERVICE_KEY"]
 
     let client = SupabaseClient(supabaseURL: url, supabaseKey: anonKey)
     let email = "sync-test-\(UUID().uuidString.prefix(12))@example.com".lowercased()
     // A random throwaway string for the test account. Not a credential.
     let login = "Test-\(UUID().uuidString)-1"
-    _ = try await client.auth.signUp(email: email, password: login)
-    if client.auth.currentSession == nil {
+    let signedUp = try await client.auth.signUp(email: email, password: login)
+    if signedUp.session == nil {
+      // This stack requires email confirmation, so sign-up issues no session.
+      guard let serviceKey, !serviceKey.isEmpty else {
+        throw XCTSkip("Email confirmation is on. Pass SYNC_TEST_SUPABASE_SERVICE_KEY to create a confirmed test user.")
+      }
+      let admin = SupabaseClient(supabaseURL: url, supabaseKey: serviceKey)
+      _ = try await admin.auth.admin.createUser(email: email, password: login, emailConfirm: true)
       _ = try await client.auth.signIn(email: email, password: login)
     }
     guard let session = client.auth.currentSession else {
-      throw XCTSkip("This project requires email confirmation, so no session is issued for a test user.")
+      throw XCTSkip("No session after sign-up and sign-in.")
     }
     let owner = session.user.id.uuidString.lowercased()
+
+    addTeardownBlock {
+      try? await client.auth.signOut(scope: .local)
+      // Only the admin API can remove the user, and deleting it cascades the rows.
+      if let serviceKey, !serviceKey.isEmpty, let id = UUID(uuidString: owner) {
+        let admin = SupabaseClient(supabaseURL: url, supabaseKey: serviceKey)
+        _ = try? await admin.auth.admin.deleteUser(id: id)
+      }
+    }
 
     let store = try LocalStore(path: nil)
     let sync = SyncEngine(client: client, store: store, kinds: [SyncNote.kind])
@@ -74,6 +94,7 @@ final class SyncIntegrationTests: XCTestCase {
     let pushed = try await serverRows(client, owner: owner, ids: ["row-1"])
     XCTAssertEqual(pushed.count, 1)
     XCTAssertEqual(pushed.first?.payload["title"], "local")
+    XCTAssertNotNil(pushed.first?.client_updated_at, "a clock would be clamped if it were far in the future")
 
     // 2. A newer remote edit replaces the local row on the next pull.
     try await pushRemote(client, owner: owner, id: "row-1", title: "remote", clock: base + 1_000)
@@ -92,13 +113,12 @@ final class SyncIntegrationTests: XCTestCase {
     try await sync.sync()
     XCTAssertEqual(try store.fetchAll(SyncNote.self).map(\.id), ["row-2"])
 
-    // 5. An older clock cannot resurrect the tombstone.
+    // 5. An older clock is refused by the server, so the tombstone stands.
     try await pushRemote(client, owner: owner, id: "row-1", title: "stale", clock: base + 500)
     try await sync.sync()
     XCTAssertEqual(try store.fetchAll(SyncNote.self).map(\.id), ["row-2"])
 
-    try store.deleteAll(owner: owner)
-    try? await client.auth.signOut(scope: .local)
+    // The teardown deletes the user, which cascades its rows.
   }
 
   private func serverRows(_ client: SupabaseClient, owner: String, ids: [String]) async throws -> [ServerRow] {

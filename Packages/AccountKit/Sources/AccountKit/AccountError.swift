@@ -87,6 +87,9 @@ public enum AuthCallbackKind: Equatable, Sendable {
 /// or email-change link used to read as "expired".
 public enum AuthLinkType: Equatable, Sendable {
   case signup, invite, magicLink, recovery, emailChange
+  /// `type=email`, which is what Supabase's custom-template docs use when the
+  /// template does not know which flow sent the link.
+  case genericEmail
 
   /// Reads `type` from the query or the fragment. nil means the link did not say.
   static func detect(_ url: URL) -> AuthLinkType? {
@@ -100,6 +103,7 @@ public enum AuthLinkType: Equatable, Sendable {
     case "magiclink": return .magicLink
     case "recovery": return .recovery
     case "email_change": return .emailChange
+    case "email": return .genericEmail
     default: return nil
     }
   }

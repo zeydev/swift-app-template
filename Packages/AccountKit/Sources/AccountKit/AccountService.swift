@@ -123,22 +123,30 @@ public final class AccountService {
   public func handleOpenURL(_ url: URL) async {
     guard let kind = AuthCallbackKind.detect(url, scheme: config.urlScheme) else { return }
     guard !AuthCallbackKind.carriesRawTokens(url) else { linkError = .linkInvalid; return }
-    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    // Email templates put the token in the query; accept a fragment token too so
+    // a hand-written template link is not rejected as incomplete.
+    let fragmentItems = URLComponents(string: "?" + (parts?.fragment ?? ""))?.queryItems ?? []
+    let items = (parts?.queryItems ?? []) + fragmentItems
     let tokenHash = items.first { $0.name == "token_hash" }?.value
     let hasCode = items.contains { $0.name == "code" }
     guard tokenHash != nil || hasCode else { linkError = .linkInvalid; return }
-    let linkType = AuthLinkType.detect(url) ?? (kind == .recovery ? .recovery : .signup)
+    let linkType = AuthLinkType.detect(url)
+    // Unknown type falls back to the generic `.email`, which asks GoTrue to look
+    // the hash up in both the confirmation and recovery token columns. `.signup`
+    // would only find a confirmation token.
+    let otpType: EmailOTPType = linkType?.otpType ?? (kind == .recovery ? .recovery : .email)
     do {
       try await establishing("Could not verify this link. Request a new link and try again.") {
         if let tokenHash {
           // The token was issued for a specific type; verifying it as anything
           // else fails even when the token is still valid.
-          _ = try await self.client.auth.verifyOTP(tokenHash: tokenHash, type: linkType.otpType)
+          _ = try await self.client.auth.verifyOTP(tokenHash: tokenHash, type: otpType)
         } else {
           _ = try await self.client.auth.session(from: url)  // PKCE code exchange
         }
       }
-      if linkType == .recovery { isRecoveringPassword = true }
+      if kind == .recovery { isRecoveringPassword = true }
       linkError = nil
     } catch {
       // ponytail: every link failure reads as "request a new link"; the provider reason is never shown.
@@ -279,6 +287,7 @@ extension AuthLinkType {
     case .magicLink: return .magiclink
     case .recovery: return .recovery
     case .emailChange: return .emailChange
+    case .genericEmail: return .email
     }
   }
 }

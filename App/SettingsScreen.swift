@@ -93,9 +93,16 @@ struct SettingsScreen: View {
                         let owner = account.userId
                         switch await account.deleteAccount() {
                         case .deleted:
-                            if let owner { try? store.deleteAll(owner: owner) }
-                            try? await sync?.ownerChanged(nil)
-                            message = "Account deleted."
+                            // Fence first. A pull already in flight would otherwise
+                            // write the deleted account's rows back into the store
+                            // after they are removed.
+                            do {
+                                try await sync?.ownerChanged(nil)
+                                if let owner { try store.deleteAll(owner: owner) }
+                                message = "Account deleted."
+                            } catch {
+                                message = "Account deleted, but local cleanup failed. Restart the app."
+                            }
                         case .notDeleted(let reason): message = reason
                         case .unknown: message = "Deletion status unknown. Try again."
                         }

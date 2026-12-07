@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import RevenueCat
 
-public enum BillingError: Error, Equatable {
+public enum BillingError: Error, Equatable, LocalizedError {
     case notConfigured
     case packageNotFound(String)
     case cancelled
@@ -14,6 +14,18 @@ public enum BillingError: Error, Equatable {
     /// The RevenueCat identity does not match the signed-in account yet, so a
     /// purchase would attach to the anonymous id and never reach the backend.
     case identityNotReady
+
+    public var errorDescription: String? {
+        switch self {
+        case .notConfigured: "Purchases are unavailable right now."
+        case .packageNotFound: "That plan is no longer available."
+        case .cancelled: "Purchase cancelled."
+        case .pending: "Waiting for approval. You will be notified when it completes."
+        case .nothingToRestore: "No previous purchase was found."
+        case .noOffering: "Plans are unavailable right now."
+        case .identityNotReady: "Still signing you in. Try again in a moment."
+        }
+    }
 }
 
 /// One paywall row, built from the current RevenueCat offering.
@@ -81,10 +93,12 @@ public final class BillingService {
     /// anonymous RevenueCat id. `isPremium` keeps its last verified value.
     @discardableResult
     public func identify(userId: String?) async -> Bool {
-        expectedUserId = userId
         guard isConfigured else { return false }
         do {
             try await enqueue { [self] in
+                // Inside the queue: a purchase already waiting must not observe a
+                // new expectation against the old RevenueCat identity.
+                expectedUserId = userId
                 if let userId {
                     if Purchases.shared.appUserID != userId {
                         let (info, _) = try await Purchases.shared.logIn(userId)
@@ -136,12 +150,10 @@ public final class BillingService {
         guard isConfigured else { throw BillingError.notConfigured }
         do {
             try await enqueue { [self] in
-                // Refuse to buy on the anonymous id. The store would charge, the
-                // app would show premium from local CustomerInfo, and the webhook
-                // would ignore a non-UUID id, so the backend would never learn.
-                guard let expectedUserId, Purchases.shared.appUserID == expectedUserId else {
-                    throw BillingError.identityNotReady
-                }
+                // Never buy or restore on the anonymous id. The store would charge,
+                // the app would show premium from local CustomerInfo, and the
+                // webhook would ignore a non-UUID id, so the backend never learns.
+                try await requireIdentity()
                 guard let pkg = rcPackages[packageId] else { throw BillingError.packageNotFound(packageId) }
                 let result = try await Purchases.shared.purchase(package: pkg)
                 if result.userCancelled { throw BillingError.cancelled }
@@ -158,12 +170,26 @@ public final class BillingService {
     public func restore() async throws {
         guard isConfigured else { throw BillingError.notConfigured }
         try await enqueue { [self] in
+            // The same identity rule as purchase: a restore on the anonymous id
+            // would grant premium locally and never reach the backend.
+            try await requireIdentity()
             apply(try await Purchases.shared.restorePurchases())
             if !isPremium { throw BillingError.nothingToRestore }
         }
     }
 
     // MARK: Helpers
+
+    /// Makes RevenueCat act as the signed-in account. A failed `identify` must not
+    /// block a sale forever, so this retries the login once and only then gives up.
+    private func requireIdentity() async throws {
+        guard let expectedUserId else { throw BillingError.identityNotReady }
+        if Purchases.shared.appUserID != expectedUserId {
+            let (info, _) = try await Purchases.shared.logIn(expectedUserId)
+            apply(info)
+        }
+        guard Purchases.shared.appUserID == expectedUserId else { throw BillingError.identityNotReady }
+    }
 
     private func apply(_ info: CustomerInfo) {
         isPremium = info.entitlements[Self.entitlementId]?.isActive == true
