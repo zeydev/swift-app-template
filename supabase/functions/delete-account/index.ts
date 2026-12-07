@@ -1,4 +1,4 @@
-﻿// Deletes the caller's own account.
+// Deletes the caller's own account.
 //
 // POST, Authorization: Bearer <user JWT>
 // Body:     {"operationId": "<uuid>", "appleAuthorizationCode": "<optional>"}

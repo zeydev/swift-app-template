@@ -10,7 +10,8 @@ public struct NotificationPrimer: View {
     let message: String
     let onResult: (NotifyPermission?) -> Void   // nil = declined in the primer
 
-    @Environment(\.theme) private var theme    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
     @State private var busy = false
 

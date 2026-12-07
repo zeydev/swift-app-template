@@ -1,4 +1,4 @@
-﻿# App
+# App
 
 A minimal app target that wires the template packages together: a launch intro, then three tabs. The Profile tab signs in, signs out, and deletes the account.
 

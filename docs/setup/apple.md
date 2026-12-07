@@ -1,4 +1,4 @@
-﻿# Apple setup
+# Apple setup
 
 Covers the App ID, Sign in with Apple, the key for token revocation on account deletion, and App Store review requirements.
 

@@ -1,4 +1,4 @@
-﻿# Supabase backend
+# Supabase backend
 
 App-agnostic backend for the template: auth profiles, one example LWW sync table, RevenueCat entitlements, analytics mapping, feedback, and three edge functions.
 

@@ -1,4 +1,4 @@
-﻿# Template contract
+# Template contract
 
 Every builder reads this file first. It fixes the names and interfaces that packages share, so parts built in parallel fit together. Do not change it. If you need a change, write it under "Requested contract changes" in your own README.
 

@@ -1,4 +1,4 @@
-﻿# Supabase setup
+# Supabase setup
 
 Supabase holds auth, the synced tables and the edge functions (`delete-account`, `revenuecat-webhook`).
 

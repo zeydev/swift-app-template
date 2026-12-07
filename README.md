@@ -1,4 +1,4 @@
-﻿# Swift app template
+# Swift app template
 
 A starting point for pure SwiftUI iOS apps, distilled from Tempo. It has accounts, local-first sync, subscriptions, analytics, notifications, a Supabase backend, and Tempo's motion and haptics. The UI layer is swappable: each app supplies its own `Theme`.
 
