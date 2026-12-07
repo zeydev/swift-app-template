@@ -10,6 +10,8 @@ git checkout sample/live-activity -- Packages/TimerActivityKit Widget
 
 Then add back what `project.yml` lost: the `TimerActivityKit` package, the `TimerWidget` app-extension target, `Widget/TimerIntents.swift` as a member of the App target, `NSSupportsLiveActivities`, the `TimerAppGroup` Info.plist key, and the App Group in `App/App.entitlements` and `Widget/TimerWidget.entitlements`. Run `xcodegen` after. `git show sample/live-activity:project.yml` has the exact block.
 
+The app side went too: `FocusSession` and the Focus tab in `App/TemplateApp.swift`. Read them with `git show sample/live-activity:App/TemplateApp.swift` and wire them back into your own screen rather than restoring the whole file.
+
 ## Decisions that matter more than the code
 
 - **One activity per session.** Starting a second one ends the first. Two activities for one session confuse the lock screen and make the tap queue ambiguous.
