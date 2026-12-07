@@ -2,35 +2,50 @@ name: CI
 
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   packages:
     name: ${{ matrix.pkg }}
     runs-on: macos-15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         pkg: [DesignKit, AccountKit, DataKit, BillingKit, TelemetryKit, NotifyKit, UXKit, TimerActivityKit]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and test
         working-directory: Packages/${{ matrix.pkg }}
         run: |
           set -o pipefail
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
           SCHEME=${{ matrix.pkg }}
-          if xcodebuild -list | grep -q "${{ matrix.pkg }}-Package"; then SCHEME="${{ matrix.pkg }}-Package"; fi
+          if xcodebuild -list 2>/dev/null | grep -q "${{ matrix.pkg }}-Package"; then SCHEME="${{ matrix.pkg }}-Package"; fi
           if [ -d Tests ]; then ACTION=test; else ACTION=build; fi
           echo "xcodebuild $ACTION -scheme $SCHEME on $SIM"
           xcodebuild $ACTION -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$SIM" -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|warning: .*(Sendable|concurrency)|Test Suite|Executed|passed|failed|\*\* (BUILD|TEST)" || true
           grep -q "\*\* \(BUILD\|TEST\) SUCCEEDED \*\*" build.log
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log-${{ matrix.pkg }}
+          path: Packages/${{ matrix.pkg }}/build.log
+          if-no-files-found: ignore
 
   app:
     name: App + Widget
     runs-on: macos-15
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Generate project
         run: |
           brew install xcodegen
@@ -41,12 +56,20 @@ jobs:
           set -o pipefail
           xcodebuild build -project AppTemplate.xcodeproj -scheme App -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log-app
+          path: build.log
+          if-no-files-found: ignore
 
   backend:
     name: Supabase
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v1
         with:
           version: latest

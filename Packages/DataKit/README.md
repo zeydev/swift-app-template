@@ -45,7 +45,7 @@ No local migration is needed, because all kinds share the `records` table.
 
 ## Conflict rules
 
-- Higher `client_updated_at` wins. A tie keeps the local row. The server applies the same rule and clamps clocks above `now() + 5 min`.
+- Higher `client_updated_at` wins. A tie goes to the server's copy, on both sides, so two devices always converge. The server clamps clocks above `now() + 5 min`.
 - A delete is an edit, so a newer delete beats an older save and a newer save beats an older delete.
 - A sync pulls every page of every kind before it pushes anything.
 - Dirty flags clear only for rows whose clock did not change during the push. Edits made mid-push go out next time.

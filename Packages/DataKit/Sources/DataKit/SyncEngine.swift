@@ -84,7 +84,7 @@ public actor SyncEngine {
       try check()
       let page: [LocalStore.WireRow] = try await client
         .from(kind)
-        .select("id,payload,client_updated_at,deleted_at")
+        .select("id,user_id,payload,client_updated_at,deleted_at")
         .eq("user_id", value: owner)
         .gt("id", value: cursor)
         .order("id", ascending: true)

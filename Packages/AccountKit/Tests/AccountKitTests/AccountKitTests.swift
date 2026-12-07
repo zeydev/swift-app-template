@@ -52,7 +52,9 @@ final class AccountKitTests: XCTestCase {
     XCTAssertEqual(parse(409, #"{"outcome":"not_deleted","message":"Nope"}"#), .notDeleted("Nope"))
     XCTAssertEqual(parse(409, #"{"outcome":"not_deleted"}"#), .notDeleted(DeletionOutcome.defaultNotDeletedMessage))
     XCTAssertEqual(parse(500, #"{"outcome":"deleted"}"#), .unknown)       // contradictory
-    XCTAssertEqual(parse(200, #"{"outcome":"not_deleted"}"#), .unknown)   // contradictory
+    // A retried operation replays its stored outcome with status 200.
+    XCTAssertEqual(parse(200, #"{"outcome":"not_deleted","message":"Nope"}"#), .notDeleted("Nope"))
+    XCTAssertEqual(parse(200, #"{"outcome":"not_deleted"}"#), .notDeleted(DeletionOutcome.defaultNotDeletedMessage))
     XCTAssertEqual(parse(502, #"{"outcome":"unknown"}"#), .unknown)
     XCTAssertEqual(parse(502, "<html>"), .unknown)
     XCTAssertEqual(parse(nil, nil), .unknown)

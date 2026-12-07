@@ -1,15 +1,33 @@
 # App
 
-A minimal app target that wires the template packages together: a launch intro, then three tabs. The Profile tab signs in, signs out, and deletes the account.
+A minimal app target that wires the template packages together: a launch intro, a Focus tab that starts and ends a Live Activity, a Library tab that writes to the local store and schedules a sync, and a Profile tab that signs in, signs out and deletes the account.
 
 ## Create the Xcode project
 
-1. In Xcode, choose File > New > Project > iOS App. Use SwiftUI, name it, and save it in this repo root. Set the deployment target to iOS 17.
-2. Delete the generated `ContentView.swift` and `<Name>App.swift`. Drag `App/TemplateApp.swift` into the target.
-3. Choose File > Add Package Dependencies > Add Local, and add each folder under `Packages/`: `DesignKit`, `AccountKit`, `DataKit`, `BillingKit`, `TelemetryKit` (plus `NotifyKit`, `UXKit`, and `TimerActivityKit` with the `Widget/` extension when you use them). Link each library to the app target.
-4. Copy `Config.example.xcconfig` to `App/Config.xcconfig`, fill it in, and add `Config.xcconfig` to `.gitignore`. In the project's Info tab, set Configurations > Debug and Release to `Config`.
-5. Copy the keys from `Info.example.plist` into the target's Info (or point Build Settings > Info.plist File at a copy of it). The `$(KEY)` values resolve from the xcconfig at build time.
-6. Add the Sign in with Apple capability. Set the launch screen image to the logo at 140pt, the same as `LaunchIntro`'s `nativeSize`.
+The project is generated, not committed. `project.yml` is the source of truth.
+
+1. `brew install xcodegen`
+2. `cp App/Config.example.xcconfig App/Config.xcconfig` and fill in the values. `Config.xcconfig` is git-ignored.
+3. Run `xcodegen` from the repo root. It writes `AppTemplate.xcodeproj`, which is also git-ignored, so rerun it after editing `project.yml` or adding files.
+4. Open the project and set your team under Signing & Capabilities for both the App and TimerWidget targets.
+5. Enable the App Group `group.com.example.apptemplate` on the App ID and on the widget's App ID in the developer portal, or change the id in all four places listed in `Widget/README.md`.
+6. Add the Sign in with Apple capability to the app target.
 7. Build and run.
 
-Release builds stop at launch if `REVENUECAT_API_KEY` starts with `test_`.
+## Info.plist
+
+XcodeGen generates `App/Info.generated.plist` from `project.yml` and fills the config keys from `Config.xcconfig` at build time. Do not edit the generated file. Add new keys under `targets.App.info.properties` in `project.yml`.
+
+`AppConfig.load` refuses to start when a required key is missing or still holds the example value, so a half-configured build fails with a clear message instead of a network error.
+
+Release builds also stop at launch if `REVENUECAT_API_KEY` starts with `test_`.
+
+## What the demo exercises
+
+| Tab | Covers |
+|---|---|
+| Focus | `TimerActivityKit`, the widget, the lock-screen Pause/Resume/End queue, and the tap replay on foreground |
+| Library | `LocalStore` save, delete and fetch, plus `SyncEngine.scheduleSync` |
+| Profile | `AccountKit` email and Apple sign in, password recovery, sign out, account deletion |
+
+Analytics is configured but never consented, so the demo sends nothing. Call `Telemetry.setConsent(true)` from your own consent screen.

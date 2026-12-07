@@ -30,7 +30,14 @@ function reply(outcome: Outcome, message?: string, status = 200): Response {
 Deno.serve(async (request) => {
   if (request.method !== 'POST') return json(405, { error: 'method not allowed' });
 
-  const callerId = jwtSubject(request.headers.get('Authorization'));
+  const url = env('SUPABASE_URL');
+  // VERIFY: projects on the new API keys may expose SUPABASE_SECRET_KEYS instead.
+  const serviceRoleKey = env('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !serviceRoleKey) return reply('not_deleted', 'server not configured', 500);
+  const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+
+  // Authenticate before parsing the body so an anonymous caller learns nothing.
+  const callerId = await authenticatedCaller(admin, request.headers.get('Authorization'));
   if (!callerId) return reply('not_deleted', 'missing or invalid session', 401);
 
   const body = await request.json().catch(() => null) as
@@ -39,12 +46,6 @@ Deno.serve(async (request) => {
     ? body.operationId.toLowerCase()
     : null;
   if (!operationId) return reply('not_deleted', 'operationId must be a UUID', 400);
-
-  const url = env('SUPABASE_URL');
-  // VERIFY: projects on the new API keys may expose SUPABASE_SECRET_KEYS instead.
-  const serviceRoleKey = env('SUPABASE_SERVICE_ROLE_KEY');
-  if (!url || !serviceRoleKey) return reply('not_deleted', 'server not configured', 500);
-  const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
   // Idempotency: a stored outcome for this operation wins.
   const { data: previous, error: previousError } = await admin
@@ -81,8 +82,9 @@ Deno.serve(async (request) => {
     }
     const user = userData.user;
 
-    const posthogFailure = await purgePostHogPerson(admin, user.id);
-    if (posthogFailure) return await record('not_deleted', posthogFailure, 502);
+    // Analytics must never block a deletion the user is entitled to. Log and continue.
+    const posthogFailure = await purgePostHogPerson(user.id);
+    if (posthogFailure) console.error('[delete-account] analytics purge skipped:', posthogFailure);
 
     // Best effort. Apple allows deletion when revocation cannot run.
     const appleStage = await revokeApple(user.identities ?? [], body?.appleAuthorizationCode);
@@ -101,17 +103,34 @@ Deno.serve(async (request) => {
 });
 
 /** Reads `sub` from a gateway-verified JWT. Returns null for anything malformed. */
-function jwtSubject(authorization: string | null): string | null {
+/**
+ * Resolves the caller from the bearer token against this project.
+ *
+ * `getUser` validates the token itself. The decoded-payload fallback exists only
+ * for a retry after the account is already deleted, when `getUser` can no longer
+ * resolve it: the sub is accepted only if this project already has a recorded
+ * deletion for it, and that path returns a stored outcome without changing
+ * anything. Never move a destructive step onto the fallback path.
+ */
+async function authenticatedCaller(admin: SupabaseClient, authorization: string | null): Promise<string | null> {
   const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
-  const claims = decodeJwtPayload(token);
-  const sub = claims?.sub;
-  return typeof sub === 'string' && UUID_PATTERN.test(sub) ? sub.toLowerCase() : null;
+  if (!token) return null;
+  const { data, error } = await admin.auth.getUser(token);
+  if (!error && data?.user?.id) return data.user.id.toLowerCase();
+  const sub = decodeJwtPayload(token)?.sub;
+  if (typeof sub !== 'string' || !UUID_PATTERN.test(sub)) return null;
+  const { data: prior } = await admin
+    .from('account_deletion_operations')
+    .select('user_id')
+    .eq('user_id', sub.toLowerCase())
+    .limit(1);
+  return prior && prior.length > 0 ? sub.toLowerCase() : null;
 }
 
 // ---------- PostHog ----------
 
 /** Returns null on success or when PostHog is not configured, else a failure message. */
-async function purgePostHogPerson(admin: SupabaseClient, userId: string): Promise<string | null> {
+async function purgePostHogPerson(userId: string): Promise<string | null> {
   const apiKey = env('POSTHOG_PERSONAL_API_KEY');
   const projectId = env('POSTHOG_PROJECT_ID');
   if (!apiKey) return null;
@@ -119,14 +138,9 @@ async function purgePostHogPerson(admin: SupabaseClient, userId: string): Promis
   // Private API host, not the ingestion host: https://us.posthog.com or https://eu.posthog.com.
   const host = (env('POSTHOG_HOST') ?? 'https://us.posthog.com').replace(/\/+$/, '');
 
-  const { data: mapping, error } = await admin
-    .from('posthog_identity_mappings')
-    .select('distinct_id')
-    .eq('user_id', userId)
-    .maybeSingle();
-  if (error) return 'could not read analytics mapping';
-  // The app identifies with the Supabase user id; the mapping holds any pre-login distinct id.
-  const distinctIds = [...new Set([userId, mapping?.distinct_id].filter((id): id is string => !!id))];
+  // Only the account's own id. A client-written mapping would let any signed-in
+  // user aim this service-role purge at another person's distinct id.
+  const distinctIds = [userId];
 
   try {
     const response = await fetch(`${host}/api/projects/${projectId}/persons/bulk_delete/`, {

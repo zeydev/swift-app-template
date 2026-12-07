@@ -100,10 +100,16 @@ public enum DeletionOutcome: Equatable, Sendable {
     else { return .unknown }
     // The contract does not require an echo, but a mismatched echo is never authoritative.
     if let echoed = json["operationId"] as? String, echoed != operationId { return .unknown }
-    switch (outcome, status) {
-    case ("deleted", 200..<300): return .deleted
-    case ("not_deleted", 400...): return .notDeleted(json["message"] as? String ?? defaultNotDeletedMessage)
-    default: return .unknown
+    switch outcome {
+    case "deleted":
+      // Only a 2xx reply may claim the account is gone.
+      return (200..<300).contains(status) ? .deleted : .unknown
+    case "not_deleted":
+      // A retried operation replays the stored outcome with status 200, so the
+      // body is authoritative here and the status is not.
+      return .notDeleted(json["message"] as? String ?? defaultNotDeletedMessage)
+    default:
+      return .unknown
     }
   }
 }

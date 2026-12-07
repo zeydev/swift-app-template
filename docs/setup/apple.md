@@ -44,7 +44,7 @@ App Store Review Guideline 5.1.1(v): an app that lets users create an account mu
 
 ## 5. Privacy nutrition label
 
-App Store Connect: your app, then App Privacy. Fill it from the privacy label section of [`../launch/app-store-connect-answers.md`](../launch/app-store-connect-answers.md), which is the single source for every data type, purpose and linkage. Ship [`../launch/PrivacyInfo.xcprivacy`](../launch/PrivacyInfo.xcprivacy) with matching collected data types; RevenueCat, PostHog, GRDB and supabase-swift include their own manifests.
+App Store Connect: your app, then App Privacy. Fill it from the privacy label section of [`../launch/app-store-connect-answers.md`](../launch/app-store-connect-answers.md), which is the single source for every data type, purpose and linkage. Ship [`../../App/PrivacyInfo.xcprivacy`](../../App/PrivacyInfo.xcprivacy) with matching collected data types; RevenueCat, PostHog, GRDB and supabase-swift include their own manifests.
 
 ## Verify
 

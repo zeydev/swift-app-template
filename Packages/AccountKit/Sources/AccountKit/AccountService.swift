@@ -19,6 +19,9 @@ public struct AccountConfig: Sendable {
 @MainActor @Observable
 public final class AccountService {
   public let client: SupabaseClient
+  /// True until the first auth event arrives, so a caller can ignore the initial
+  /// nil `userId` instead of treating a restored session as a sign-out.
+  public private(set) var isRestoringSession = true
   /// Lowercased UUID string, nil when signed out.
   public private(set) var userId: String?
   /// True after a password reset link signed the user in. Show the "new password" screen, then call `updatePassword`.
@@ -40,10 +43,14 @@ public final class AccountService {
       supabaseKey: config.anonKey,
       options: SupabaseClientOptions(auth: .init(flowType: .pkce, autoRefreshToken: true))
     )
+    // Seed from the stored session so the first render already knows the user
+    // instead of showing signed-out until the observer's first event lands.
+    userId = client.auth.currentSession?.user.id.uuidString.lowercased()
     observer = Task { [weak self, client] in
       for await (_, session) in client.auth.authStateChanges {
         // VERIFY: initialSession may carry an expired session; auto refresh then emits tokenRefreshed or signedOut.
         self?.userId = session?.user.id.uuidString.lowercased()
+        self?.isRestoringSession = false
       }
     }
   }
@@ -60,6 +67,8 @@ public final class AccountService {
     try await establishing("Sign-up failed. Please try again.") {
       // With "Confirm email" on, no session comes back until the user taps the link (handled by handleOpenURL).
       _ = try await self.client.auth.signUp(email: email, password: password, redirectTo: self.callbackURL)
+      // Sign-up removes any existing session without emitting signedOut, so clear the id here.
+      if self.client.auth.currentSession == nil { self.userId = nil }
     }
   }
 
@@ -101,7 +110,12 @@ public final class AccountService {
     guard !name.isEmpty, let id = client.auth.currentSession?.user.id else { return }
     // ponytail: best effort; a failed save only costs the display name.
     _ = try? await client.auth.update(user: UserAttributes(data: ["full_name": .string(name)]))
-    _ = try? await client.from("profiles").upsert(ProfileRow(id: id, display_name: name)).execute()
+    // `profiles` grants update, not insert: the row is created by the signup trigger,
+    // so an upsert (INSERT ... ON CONFLICT) is refused by RLS.
+    _ = try? await client.from("profiles")
+      .update(["display_name": name])
+      .eq("id", value: id.uuidString.lowercased())
+      .execute()
   }
 
   // MARK: Deep links
@@ -124,6 +138,7 @@ public final class AccountService {
         }
       }
       if kind == .recovery { isRecoveringPassword = true }
+      linkError = nil
     } catch {
       // ponytail: every link failure reads as "request a new link"; the provider reason is never shown.
       linkError = .linkInvalid
@@ -142,6 +157,11 @@ public final class AccountService {
       do { try await self.client.auth.signOut(scope: .local) }
       catch { throw Self.mapped(error, fallback: "Sign-out failed. Please try again.") }
     }
+    isRecoveringPassword = false
+  }
+
+  /// Leaves the "set a new password" screen without signing out.
+  public func cancelPasswordRecovery() {
     isRecoveringPassword = false
   }
 
@@ -192,7 +212,12 @@ public final class AccountService {
     switch outcome {
     case .deleted:
       defaults.removeObject(forKey: Self.pendingDeletionKey)
-      try? await client.auth.signOut(scope: .local)  // the server already deleted the user
+      // The server user is gone, so the stored session can never be used again.
+      // Do not gate the local teardown on the network: a failed /logout would
+      // otherwise leave the deleted user signed in and still syncing.
+      userId = nil
+      isRecoveringPassword = false
+      try? await client.auth.signOut(scope: .local)
     case .notDeleted:
       defaults.removeObject(forKey: Self.pendingDeletionKey)
     case .unknown:

@@ -36,22 +36,36 @@ public final class PendingTimerActionQueue: @unchecked Sendable {
     private let lock = NSLock()
 
     public init(suiteName: String?) {
-        defaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        let suite = suiteName.flatMap { UserDefaults(suiteName: $0) }
+        // Without the App Group the queue still works inside one process, but a tap
+        // taken in the widget never reaches the app. Failing loudly here beats a
+        // durable-queue guarantee that is silently false.
+        if suiteName == nil {
+            assertionFailure("TimerAppGroup missing from Info.plist; lock-screen taps will not cross processes.")
+        }
+        isShared = suite != nil
+        defaults = suite ?? .standard
     }
+
+    /// False when the App Group suite was unavailable and the queue fell back to
+    /// `UserDefaults.standard`, which is per process.
+    public let isShared: Bool
 
     public func record(_ action: PendingTimerAction) {
         lock.lock(); defer { lock.unlock() }
         save(Self.appending(action, to: load()))
     }
 
-    /// Returns and clears every queued tap for `activityId`, oldest first.
-    /// Taps for any other activity are stale (their session ended) and dropped.
+    /// Returns and removes every queued tap for `activityId`, oldest first.
+    /// Taps for other activities stay in the queue: those sessions may still be
+    /// recoverable, and wiping them loses a real lock-screen tap.
     public func drain(activityId: String?) -> [PendingTimerAction] {
         lock.lock(); defer { lock.unlock() }
-        let all = load()
-        save([])
         guard let activityId else { return [] }
-        return all.filter { $0.activityId == activityId }
+        let all = load()
+        let matching = all.filter { $0.activityId == activityId }
+        if !matching.isEmpty { save(all.filter { $0.activityId != activityId }) }
+        return matching
     }
 
     /// Drops queued taps for an activity that is being ended.

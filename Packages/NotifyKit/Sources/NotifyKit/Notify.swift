@@ -5,7 +5,12 @@ import UserNotifications
 /// (Tempo F-014): the OS grant is a capability, the in-app toggle is intent.
 /// Schedule only when both are true; store the in-app choice in the app.
 public enum NotifyPermission: Sendable {
-    case notDetermined, denied, authorized
+    case notDetermined, denied, provisional, authorized
+}
+
+public enum NotifyError: Error, Equatable {
+    case notAuthorized
+    case invalidTime
 }
 
 /// Calendar weekday numbers for `DateComponents.weekday`.
@@ -14,14 +19,37 @@ public enum Weekday: Int, Sendable, CaseIterable {
     case sunday = 1, monday, tuesday, wednesday, thursday, friday, saturday
 }
 
+/// iOS suppresses every notification that arrives while the app is foregrounded
+/// unless a delegate returns presentation options. A reminders feature tested
+/// with the app open looks broken without this.
+public final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .badge])
+    }
+}
+
 public enum Notify {
     private static var center: UNUserNotificationCenter { .current() }
+
+    /// The center holds its delegate weakly, so the strong reference lives here.
+    private static let delegate = NotifyDelegate()
+
+    /// Call once at launch, before scheduling anything.
+    public static func installDelegate() {
+        center.delegate = delegate
+    }
 
     public static func permission() async -> NotifyPermission {
         switch await center.notificationSettings().authorizationStatus {
         case .notDetermined: return .notDetermined
         case .denied: return .denied
-        default: return .authorized   // authorized, provisional, ephemeral
+        case .provisional: return .provisional
+        case .authorized, .ephemeral: return .authorized
+        @unknown default: return .authorized
         }
     }
 
@@ -33,8 +61,14 @@ public enum Notify {
     }
 
     /// Replaces any pending request with the same identifier.
+    /// Scheduling while `.notDetermined` is allowed: the request is held until the
+    /// user grants permission. Scheduling while `.denied` is refused, because iOS
+    /// accepts the request and then never delivers it.
     public static func schedule(id: String, title: String, body: String,
                                 at components: DateComponents, repeats: Bool) async throws {
+        if let hour = components.hour, !(0...23).contains(hour) { throw NotifyError.invalidTime }
+        if let minute = components.minute, !(0...59).contains(minute) { throw NotifyError.invalidTime }
+        if await permission() == .denied { throw NotifyError.notAuthorized }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -74,10 +108,11 @@ public enum Notify {
         return false
     }
 
-    /// Cancels every pending request and confirms the list is empty.
+    /// Cancels every pending request and confirms through the same path as `cancel`.
     @discardableResult
     public static func cancelAll() async -> Bool {
-        center.removeAllPendingNotificationRequests()
-        return await cancel(ids: Array(await pendingIds()))
+        let ids = Array(await pendingIds())
+        guard !ids.isEmpty else { return true }
+        return await cancel(ids: ids)
     }
 }

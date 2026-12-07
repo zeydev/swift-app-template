@@ -3,10 +3,17 @@ import PostHog
 
 /// PostHog wrapper. Opted out until the user consents. Ported from Tempo
 /// `src/shared/lib/posthog.ts` and `src/shared/constants/posthog.ts`.
+///
+/// Call order does not matter: `setConsent` and `identify` may run before
+/// `configure`, and the stored values are applied once the SDK is set up.
 @MainActor
 public enum Telemetry {
     private static var configured = false
     private static var consent = false
+    private static var userId: String?
+
+    /// True when an event would actually leave the device.
+    public static var isEnabled: Bool { configured && consent }
 
     /// Call once at launch. Empty key or host leaves telemetry off.
     public static func configure(apiKey: String, host: String) {
@@ -14,36 +21,44 @@ public enum Telemetry {
         let config = PostHogConfig(apiKey: apiKey, host: host)
         config.optOut = true                          // nothing leaves the device before consent
         config.personProfiles = .identifiedOnly       // no anonymous person profiles
-        config.disableGeoIp = true                    // VERIFY: property exists in the pinned SDK version
+        config.disableGeoIp = true
         config.captureApplicationLifecycleEvents = false
         config.captureScreenViews = false
         config.sessionReplay = false                  // turning on needs a privacy review
-        config.preloadFeatureFlags = false            // VERIFY: name in the pinned SDK version
+        config.preloadFeatureFlags = false
         PostHogSDK.shared.setup(config)
         // A persisted opt-in from an earlier launch wins over config.optOut, so
-        // force the stored state to match the consent we were handed.
-        PostHogSDK.shared.optOut()
+        // restore the app's stored choice instead of forcing opt-out.
+        if consent { PostHogSDK.shared.optIn() } else { PostHogSDK.shared.optOut() }
         configured = true
+        if consent, let userId { PostHogSDK.shared.identify(userId) }
     }
 
-    /// Mirror the user's in-app analytics choice. Persist the choice in the app.
+    /// Mirror the user's in-app analytics choice. Persist the choice in the app
+    /// and replay it here on every launch.
     public static func setConsent(_ granted: Bool) {
         consent = granted
         guard configured else { return }
-        granted ? PostHogSDK.shared.optIn() : PostHogSDK.shared.optOut()
+        if granted {
+            PostHogSDK.shared.optIn()
+            if let userId { PostHogSDK.shared.identify(userId) }
+        } else {
+            PostHogSDK.shared.optOut()
+        }
     }
 
-    /// Pass the Supabase user id on sign-in, nil on sign-out. nil resets the
-    /// distinct id so the next user does not inherit events.
+    /// Pass the Supabase user id on sign-in, nil on sign-out. The id is held even
+    /// while consent is missing, so a later opt-in starts on the right person.
     public static func identify(userId: String?) {
-        guard configured else { return }
+        self.userId = userId
+        guard configured, consent else { return }
         if let userId {
             // No user properties: only the id. The backend maps it in posthog_identity_mappings.
             PostHogSDK.shared.identify(userId)
         } else {
             PostHogSDK.shared.reset()
             // reset() clears the persisted opt-out state; reapply the current choice.
-            consent ? PostHogSDK.shared.optIn() : PostHogSDK.shared.optOut()
+            PostHogSDK.shared.optIn()
         }
     }
 

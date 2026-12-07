@@ -91,6 +91,9 @@ begin
     client_updated_at bigint,
     deleted_at bigint
   )
+  -- Skip a row the table would reject, so one bad id cannot fail the whole batch
+  -- and wedge syncing for every row behind it.
+  where incoming.id is not null and char_length(incoming.id) between 1 and 128
   -- A fixed order avoids deadlocks between concurrent batches.
   order by incoming.id
   on conflict (user_id, id) do update set

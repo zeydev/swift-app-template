@@ -2,7 +2,7 @@
 
 A starting point for pure SwiftUI iOS apps, distilled from Tempo. It has accounts, local-first sync, subscriptions, analytics, notifications, a Supabase backend, and Tempo's motion and haptics. The UI layer is swappable: each app supplies its own `Theme`.
 
-Nothing here has been compiled yet. It was written on Windows with no Swift toolchain. Expect a first round of compile fixes in Xcode; search for `// VERIFY:` to find the spots the builders were unsure about.
+CI compiles everything on every push and pull request: `App` and `TimerWidget` through XcodeGen, all 8 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never starts a Live Activity, schedules a notification, opens the feedback screen or writes a synced row, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
 
 ## Layout
 
@@ -19,7 +19,7 @@ Nothing here has been compiled yet. It was written on Windows with no Swift tool
 | `Packages/TimerActivityKit` + `Widget/` | Optional Live Activity for a running timer: lock screen, Dynamic Island, Pause/Resume/End buttons |
 | `supabase/` | Migrations, edge functions (`delete-account`, `revenuecat-webhook`, `purge-unverified-accounts`), pgTAP test |
 | `docs/setup/` | Dashboard steps for Supabase, Resend, RevenueCat, PostHog and Apple, plus a launch checklist |
-| `docs/launch/` | Release checklist, App Store Connect answer templates, export compliance, `PrivacyInfo.xcprivacy` |
+| `docs/launch/` | Release checklist, App Store Connect answer templates, export compliance, privacy label answers |
 | `docs/legal/` | Privacy policy and terms templates, data flow inventory, subprocessors, publish script (templates, not legal advice) |
 | `docs/patterns/` | Onboarding and paywall patterns |
 | `docs/LESSONS.md`, `docs/SECURITY.md` | 40 lessons from Tempo bugs; pre-launch security checklist and audit prompt |

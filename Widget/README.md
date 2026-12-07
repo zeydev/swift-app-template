@@ -4,28 +4,43 @@ Source for the Live Activity widget. It uses `Packages/TimerActivityKit`.
 
 ## Add it in Xcode
 
-1. File > New > Target > Widget Extension. Name it `TimerWidget`. Turn off "Include Configuration App Intent". Turn on "Include Live Activity" only if you want Xcode's sample, then delete the generated Swift files.
-2. Add the files in this folder to the new target: `TimerWidgetBundle.swift`, `TimerLiveActivityWidget.swift`, `TimerIntents.swift`. Set the target's Info.plist to `Widget/Info.plist` (Build Settings > Info.plist File).
-3. Add `TimerIntents.swift` to the app target too (File inspector > Target Membership). The intents must be in the app so `perform()` runs in the app process.
-4. Link `TimerActivityKit` to both targets: General > Frameworks and Libraries > + > TimerActivityKit. Add the local package first if the project does not have it.
+Already wired by `project.yml`: the `TimerWidget` target builds `Widget/TimerWidgetBundle.swift`, `Widget/TimerLiveActivityWidget.swift` and `Widget/TimerIntents.swift`, sets `Widget/Info.plist`, and links `TimerActivityKit`. `TimerIntents.swift` is also a member of the App target so the intents resolve to the app's copy. Run `xcodegen` after any change here.
+
+If you are copying these files into an existing project by hand instead:
+
+1. File > New > Target > Widget Extension. Name it `TimerWidget`. Turn off "Include Configuration App Intent", and turn off "Include Live Activity" so Xcode does not add its sample files.
+2. Add the three Swift files to the new target, and set Build Settings > Info.plist File to `Widget/Info.plist`.
+3. Add `TimerIntents.swift` to the app target too. The intents must be in the app so `perform()` runs in the app process.
+4. Link `TimerActivityKit` to both targets.
 5. Set the widget target's deployment target to iOS 17.0.
+6. Grant the App Group to both targets (next section).
 
 ## App Group
 
-1. In Signing & Capabilities, add App Groups to the app target and the widget target. Use the same group, for example `group.com.example.myapp`.
-2. Add a `TimerAppGroup` key with that group id to both Info.plist files. `Widget/Info.plist` builds it from an `APP_BUNDLE_ID` build setting; define that setting or replace the value with the literal group id.
+`App/App.entitlements` and `Widget/TimerWidget.entitlements` already declare the group, and `project.yml` points each target at its file. The value is `group.com.example.apptemplate`.
+
+To rename it, change all four places together:
+
+1. `App/App.entitlements`
+2. `Widget/TimerWidget.entitlements`
+3. `TimerAppGroup` in `project.yml` under `targets.App.info.properties`
+4. `TimerAppGroup` in `Widget/Info.plist`
+
+Then enable that group on both App IDs in the developer portal. Without the entitlement on both targets, `UserDefaults(suiteName:)` falls back to `.standard`, which is per process, and a lock-screen tap never reaches the app. The simulator does not enforce the entitlement, so this only fails on a device.
+
+Check `PendingTimerActionQueue.shared.isShared` at launch if you want to assert it.
 
 The pending tap queue lives in that group.
 
 ## App Info.plist
 
-Add:
+XcodeGen writes these from `project.yml`:
 
 ```xml
 <key>NSSupportsLiveActivities</key>
 <true/>
 <key>TimerAppGroup</key>
-<string>group.com.example.myapp</string>
+<string>group.com.example.apptemplate</string>
 ```
 
 ## Tint

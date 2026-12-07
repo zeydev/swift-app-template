@@ -49,7 +49,18 @@ final class TimerActivityKitTests: XCTestCase {
         queue.record(.init(kind: .pause, activityId: "old", at: now))
         queue.record(.init(kind: .resume, activityId: "a", at: now.addingTimeInterval(1)))
         XCTAssertEqual(queue.drain(activityId: "a").map(\.kind), [.pause, .resume])
-        XCTAssertEqual(queue.drain(activityId: "old"), [])  // stale taps were dropped
+        // Another activity's tap survives: it may belong to a session still being recovered.
+        XCTAssertEqual(queue.drain(activityId: "old").map(\.kind), [.pause])
+        XCTAssertEqual(queue.drain(activityId: "a"), [])
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    func testDrainWithoutAKnownActivityKeepsTheQueue() {
+        let suite = "TimerActivityKitTests.\(UUID())"
+        let queue = PendingTimerActionQueue(suiteName: suite)
+        queue.record(.init(kind: .pause, activityId: "a", at: now))
+        XCTAssertEqual(queue.drain(activityId: nil), [])
+        XCTAssertEqual(queue.drain(activityId: "a").map(\.kind), [.pause])
         UserDefaults().removePersistentDomain(forName: suite)
     }
 }

@@ -16,6 +16,9 @@ public final class LocalStore: Sendable {
 
   let db: DatabaseQueue
   private let owner = OSAllocatedUnfairLock(initialState: LocalStore.localOwner)
+  /// Bumped on every owner change so a live observation can stop instead of
+  /// streaming the previous account's rows into the UI.
+  private let ownerGeneration = OSAllocatedUnfairLock(initialState: 0)
 
   /// Pass nil for an in-memory store (previews, tests).
   public init(path: String?) throws {
@@ -56,9 +59,14 @@ public final class LocalStore: Sendable {
         if existing == 0 {
           try db.execute(sql: "UPDATE records SET owner_id = ?, dirty = 1 WHERE owner_id = ?", arguments: [next, Self.localOwner])
         }
+        // Publish the new owner before releasing the database write lock, so a
+        // save waiting on that lock can never read the previous owner.
+        owner.withLock { $0 = next }
       }
+    } else {
+      owner.withLock { $0 = next }
     }
-    owner.withLock { $0 = next }
+    ownerGeneration.withLock { $0 += 1 }
   }
 
   /// Signed-out rows left behind because the account already had data.
@@ -79,8 +87,10 @@ public final class LocalStore: Sendable {
   }
 
   private func write(kind: String, id: String, payload: Data?, deleted: Bool) throws {
-    let owner = ownerId
     try db.write { db in
+      // Read the owner inside the transaction: setOwner publishes it under the
+      // same lock, so this cannot straddle an account switch.
+      let owner = ownerId
       let row = try Row.fetchOne(db, sql: "SELECT client_updated_at, payload FROM records WHERE kind = ? AND owner_id = ? AND id = ?", arguments: [kind, owner, id])
       if row == nil && deleted { return }
       let previous: Int64? = row?["client_updated_at"]
@@ -99,41 +109,65 @@ public final class LocalStore: Sendable {
 
   public func fetchAll<T: SyncRecord>(_ type: T.Type) throws -> [T] {
     let owner = ownerId
-    let (records, bad) = try db.read { db in try Self.decode(T.self, db: db, owner: owner) }
-    if !bad.isEmpty { try quarantine(kind: T.kind, owner: owner, ids: bad) }
+    let (records, bad, healed) = try db.read { db in try Self.decode(T.self, db: db, owner: owner) }
+    if !bad.isEmpty { try setQuarantined(true, kind: T.kind, owner: owner, ids: bad) }
+    if !healed.isEmpty { try setQuarantined(false, kind: T.kind, owner: owner, ids: healed) }
     return records
   }
 
-  /// Live values for the owner at call time. Re-subscribe after an owner change.
-  public func observe<T: SyncRecord>(_ type: T.Type) -> AsyncValueObservation<[T]> {
+  /// Live values for the current owner. The stream finishes when the signed-in
+  /// owner changes, so a view cannot keep rendering the previous account.
+  public func observe<T: SyncRecord>(_ type: T.Type) -> AsyncStream<[T]> {
     let owner = ownerId
-    return ValueObservation
+    let generation = ownerGeneration.withLock { $0 }
+    let values = ValueObservation
       .tracking { db in try Self.decode(T.self, db: db, owner: owner).0 }
       .values(in: db)
+    return AsyncStream { continuation in
+      let task = Task { [ownerGeneration] in
+        do {
+          for try await page in values {
+            guard ownerGeneration.withLock({ $0 }) == generation else { break }
+            continuation.yield(page)
+          }
+        } catch {}
+        continuation.finish()
+      }
+      continuation.onTermination = { _ in task.cancel() }
+    }
   }
 
-  private static func decode<T: SyncRecord>(_ type: T.Type, db: Database, owner: String) throws -> ([T], [String]) {
+  private static func decode<T: SyncRecord>(_ type: T.Type, db: Database, owner: String) throws -> ([T], [String], [String]) {
     let rows = try Row.fetchAll(db, sql: """
-      SELECT id, payload FROM records
-      WHERE kind = ? AND owner_id = ? AND deleted_at IS NULL AND quarantined = 0 ORDER BY id
+      SELECT id, payload, quarantined FROM records
+      WHERE kind = ? AND owner_id = ? AND deleted_at IS NULL ORDER BY id
       """, arguments: [T.kind, owner])
     let decoder = JSONDecoder()
     var bad: [String] = []
+    var healed: [String] = []
     let values: [T] = rows.compactMap { row in
       let data: Data = row["payload"]
-      if let value = try? decoder.decode(T.self, from: data) { return value }
-      bad.append(row["id"])
-      return nil
+      guard let value = try? decoder.decode(T.self, from: data) else {
+        bad.append(row["id"])
+        return nil
+      }
+      let wasQuarantined: Int = row["quarantined"]
+      if wasQuarantined != 0 { healed.append(row["id"]) }
+      return value
     }
-    return (values, bad)
+    return (values, bad, healed)
   }
 
-  /// Unreadable rows are flagged, never deleted, so a later app version can still read them.
-  /// Quarantined rows are also never pushed.
-  private func quarantine(kind: String, owner: String, ids: [String]) throws {
+  /// Unreadable rows are flagged, never deleted, and are not pushed. A newer app
+  /// version retries them on read and clears the flag once the payload decodes.
+  private func setQuarantined(_ flag: Bool, kind: String, owner: String, ids: [String]) throws {
+    guard !ids.isEmpty else { return }
     try db.write { db in
       for id in ids {
-        try db.execute(sql: "UPDATE records SET quarantined = 1 WHERE kind = ? AND owner_id = ? AND id = ?", arguments: [kind, owner, id])
+        try db.execute(
+          sql: "UPDATE records SET quarantined = ? WHERE kind = ? AND owner_id = ? AND id = ?",
+          arguments: [flag, kind, owner, id]
+        )
       }
     }
   }
@@ -142,6 +176,10 @@ public final class LocalStore: Sendable {
 
   struct WireRow: Codable, Sendable {
     let id: String
+    /// The owner this row belongs to. The server refuses a row that disagrees
+    /// with the caller, so a push that races an account switch fails loudly
+    /// instead of writing into the new account.
+    let user_id: String
     let payload: AnyJSON // VERIFY: newer supabase-swift renames AnyJSON to JSONValue.
     let client_updated_at: Int64
     let deleted_at: Int64?
@@ -171,7 +209,7 @@ public final class LocalStore: Sendable {
         WHERE kind = ? AND owner_id = ? AND dirty = 1 AND quarantined = 0
         """, arguments: [kind, owner]).map { row in
         let data: Data = row["payload"]
-        return WireRow(id: row["id"], payload: try decoder.decode(AnyJSON.self, from: data),
+        return WireRow(id: row["id"], user_id: owner, payload: try decoder.decode(AnyJSON.self, from: data),
                        client_updated_at: row["client_updated_at"], deleted_at: row["deleted_at"])
       }
     }

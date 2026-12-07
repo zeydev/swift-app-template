@@ -59,7 +59,20 @@ Deno.serve(async (request) => {
   const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
   const fullCandidate = async (id: string) => {
     const { data, error } = await admin.auth.admin.getUserById(id);
-    return !error && !!data.user && isCandidate(data.user as AuthUser, cutoffMs, true);
+    if (error || !data.user || !isCandidate(data.user as AuthUser, cutoffMs, true)) return false;
+    // Never delete an account that holds a live subscription. An entitlement
+    // granted out of band, or a purchase on an identity that never confirmed its
+    // email, would otherwise leave the customer paying for nothing.
+    const { data: entitled, error: entitlementError } = await admin
+      .from('user_entitlements')
+      .select('user_id')
+      .eq('user_id', id)
+      .eq('is_active', true)
+      .gt('expires_at', new Date().toISOString())
+      .limit(1);
+    // Fail closed: if the check cannot run, skip this account rather than guess.
+    if (entitlementError) return false;
+    return !entitled || entitled.length === 0;
   };
 
   try {

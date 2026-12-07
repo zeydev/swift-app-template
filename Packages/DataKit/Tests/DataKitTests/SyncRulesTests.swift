@@ -13,10 +13,17 @@ final class SyncRulesTests: XCTestCase {
     XCTAssertEqual(SyncRules.nextEditClock(previous: 500, now: 500), 501)
   }
 
-  func testMergeHigherClockWinsTieKeepsLocal() {
+  func testMergeHigherOrEqualClockWins() {
     XCTAssertTrue(SyncRules.remoteWins(localClock: nil, remoteClock: 0))
     XCTAssertTrue(SyncRules.remoteWins(localClock: 10, remoteClock: 11))
-    XCTAssertFalse(SyncRules.remoteWins(localClock: 10, remoteClock: 10))
+    // A tie goes to the remote so both devices converge on the stored row.
+    XCTAssertTrue(SyncRules.remoteWins(localClock: 10, remoteClock: 10))
     XCTAssertFalse(SyncRules.remoteWins(localClock: 10, remoteClock: 9))
+  }
+
+  func testEditClockClampsAtTheTop() {
+    // A corrupt server value must not trap the app on the next local edit.
+    XCTAssertEqual(SyncRules.nextEditClock(previous: .max, now: 500), .max)
+    XCTAssertEqual(SyncRules.nextEditClock(previous: .max - 1, now: 500), .max)
   }
 }
