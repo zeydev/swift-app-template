@@ -11,6 +11,7 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - Sign-up while signed in clears `userId` when no session comes back.
 - Account deletion clears the local session even if `/logout` fails, so a deleted user cannot stay signed in and keep syncing.
 - Deletion replay parses `not_deleted` at status 200, which is how the function answers a retry.
+- Deep links carry their OTP type. `AuthLinkType` reads `type` from the query or fragment, maps signup, invite, magiclink, recovery, email_change and the generic `email`, and an unknown type falls back to `.email` so GoTrue can search both token columns.
 - `cancelPasswordRecovery()` exists, and Settings has a new-password screen and shows `linkError`.
 - The Apple display name writes to `profiles` with `update`, matching the grants.
 - `submitFeedback(_:)` lives in AccountKit so the app never names a Supabase table.
@@ -22,6 +23,8 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - Ties go to the server on both sides, so two devices converge. `Int64.max` clamps instead of trapping.
 - Quarantine is reversible: a newer app version retries flagged rows and clears the flag when they decode.
 - Five store tests cover adoption, owner isolation, `markPushed`, tombstones, quarantine and healing.
+- A pushed row is tested to carry its owner, which is the check that catches the cross-account write class.
+- A live integration test pushes, pulls, applies a remote edit, inserts a row from another device and refuses to resurrect a tombstone. It skips unless pointed at a throwaway project, because this repo enables email confirmation and there is no unattended sign-up path.
 
 ### Timer
 - `drain(activityId:)` removes only the matching taps. A nil id no longer wipes the queue.
@@ -36,6 +39,8 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - `Telemetry.capture(error:)` reports non-fatals through PostHog, behind the same consent gate.
 - `purchase()` maps Ask to Buy and SCA to `.pending` instead of a generic failure.
 - `identify` returns whether the identity was applied.
+- `purchase()` and `restore()` both require the RevenueCat identity to match the signed-in account, and retry the login once if an earlier `identify` failed, so a network blip cannot block every future sale.
+- `BillingError` is a `LocalizedError`, so a paywall shows a sentence instead of an error code.
 - `hasLoadedEntitlement` distinguishes "not loaded" from "not subscribed", and a missing `premium` entitlement prints a diagnostic in debug.
 - `loadOfferings()` throws `.noOffering` instead of returning an empty paywall, and the test-key check trims whitespace.
 
@@ -71,14 +76,12 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 ## Open findings
 
 ### Highest impact
-1. **Invite and email-change links fail.** `handleOpenURL` verifies every non-recovery token as `.email`, but Supabase needs the `type` from the link. `Packages/AccountKit/Sources/AccountKit/AccountService.swift:118`.
-2. **Deleted-account data stays on the device.** On `.deleted` the app signs out but leaves the rows under the deleted owner, unreachable and never counted by `localLeftoverCount()`. Add a delete-by-owner to `LocalStore`.
-3. **Nothing refuses a purchase when the RevenueCat identity failed.** `identify` now reports failure, but the caller ignores it, so a purchase can still attach to the anonymous id. Compare `Purchases.shared.appUserID` before buying.
-4. **A stalled Apple sheet can block the fence.** The bridge never cancels the previous controller and has no cancellation handler, so one unresolved Apple request stalls every later sign-in and sign-out. `AccountService.swift:265`.
-5. **The sign-in generation bumps after the fence releases.** A queued sign-out can see the pre-bump value and delete the session that just succeeded. `AccountService.swift:210`.
-6. **A device with a fast clock ignores remote edits to its own rows** until real time catches up. The server clamps; the client does not mirror the clamp.
-7. **Sign-in adoption decides from local rows only.** On a fresh device it can push signed-out rows over an account that already has rows remotely. Decide from the first pull instead.
-8. **One non-row sync error still aborts every kind**, with no backoff. Classify permanent errors and quarantine the offending row.
+1. **A stalled Apple sheet can block the fence.** The bridge never cancels the previous controller and has no cancellation handler, so one unresolved Apple request stalls every later sign-in and sign-out. `AccountService.swift:265`.
+2. **The sign-in generation bumps after the fence releases.** A queued sign-out can see the pre-bump value and delete the session that just succeeded. `AccountService.swift:210`.
+3. **A device with a fast clock ignores remote edits to its own rows** until real time catches up. The server clamps; the client does not mirror the clamp.
+4. **Sign-in adoption decides from local rows only.** On a fresh device it can push signed-out rows over an account that already has rows remotely. Decide from the first pull instead.
+5. **One non-row sync error still aborts every kind**, with no backoff. Classify permanent errors and quarantine the offending row.
+6. **`delete-account` verifies only a recorded operation for a decoded, unverified token.** Acceptable because that path never deletes, but a signature check via JWKS would remove the exception.
 
 ### Medium
 - The widget's `compactTrailing` reuses the full timer, so long sessions truncate in the Dynamic Island.
