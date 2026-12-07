@@ -23,6 +23,7 @@ CI compiles everything on every push and pull request: `App` and `TimerWidget` t
 | `docs/legal/` | Privacy policy and terms templates, data flow inventory, subprocessors, publish script (templates, not legal advice) |
 | `docs/patterns/` | Onboarding and paywall patterns |
 | `docs/LESSONS.md`, `docs/SECURITY.md` | 40 lessons from Tempo bugs; pre-launch security checklist and audit prompt |
+| `docs/REVIEW.md` | What six code reviews found, what was fixed, and what is still open |
 | `docs/workflow/`, `.github/`, `.claude/agents/`, `CLAUDE.md` | Agent workflow, PR template, SwiftUI reviewer and test-writer agents |
 | `tools/asc.py` | App Store Connect API client |
 | `CONTRACT.md` | The shared interfaces every package follows |
