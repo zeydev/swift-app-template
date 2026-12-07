@@ -20,6 +20,7 @@ Every builder reads this file first. It fixes the names and interfaces that pack
 | `BillingKit` | RevenueCat wrapper | purchases-ios |
 | `TelemetryKit` | PostHog wrapper, consent + allowlist | posthog-ios |
 | `NotifyKit` | Local notification helper | none |
+| `UXKit` | Rating prompt, notification primer, data export, feedback screen | DesignKit, NotifyKit |
 
 The app target lives in `App/` (Swift files plus `Config.example.xcconfig`). Backend lives in `supabase/`. Setup docs for online services live in `docs/setup/`.
 
