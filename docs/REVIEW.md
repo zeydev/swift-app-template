@@ -15,6 +15,8 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - `cancelPasswordRecovery()` exists, and Settings has a new-password screen and shows `linkError`.
 - The Apple display name writes to `profiles` with `update`, matching the grants.
 - `submitFeedback(_:)` lives in AccountKit so the app never names a Supabase table.
+- The sign-in fence bumps its generation inside the fenced operation, so a queued sign-out can no longer delete the session that just succeeded.
+- The Apple bridge cancels its controller on completion, cancels the previous sheet, and resumes on task cancellation, so one stalled Apple request cannot block every later sign-in.
 
 ### Local store and sync
 - Every pushed row carries `user_id`, so the server's cross-account check is live. A push that races an account switch fails with 42501 instead of writing into the new account.
@@ -25,6 +27,11 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - Five store tests cover adoption, owner isolation, `markPushed`, tombstones, quarantine and healing.
 - A pushed row is tested to carry its owner, which is the check that catches the cross-account write class.
 - A live integration test pushes, pulls, applies a remote edit, inserts a row from another device and refuses to resurrect a tombstone. It skips unless pointed at a throwaway project, because this repo enables email confirmation and there is no unattended sign-up path.
+- One kind failing no longer stops the others: pulls and pushes are isolated per kind, the first failure is reported after the healthy kinds finish, and `scheduleSync` retries three times with a growing delay.
+- A payload that will not decode is quarantined per row instead of throwing and blocking the whole kind.
+- Signed-out rows are adopted only after a pull proves the account is empty on the server, so a fresh device cannot push leftovers over existing rows.
+- A clean row always takes the server's copy, even with an older clock, which corrects a clock the server clamped.
+- `kind` is validated in `SyncEngine.init`, because it becomes a PostgREST path and an RPC name.
 
 ### Timer
 - `drain(activityId:)` removes only the matching taps. A nil id no longer wipes the queue.
@@ -51,6 +58,13 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - Haptics set `.ambient` with `.mixWithOthers` before starting the engine, so a tap no longer stops the user's music, and a failed Core Haptics play falls back to a plain impact.
 - The tab bar has accessibility labels, a position value and selection traits.
 
+### UXKit
+- The notification primer clears `busy` after the system prompt resolves and disables "Not now" while it is in flight, so a tap cannot dismiss the cover out from under the prompt.
+- Rating state keeps `installedAt` in its own key, so a decode failure cannot make a long-time user look like a day-one install, and `recordLaunch` counts once per day.
+- CSV export writes a UTF-8 BOM and CRLF line endings, neutralizes a leading newline as well as `= + - @`, and builds the file off the main thread with a spinner.
+- The feedback screen says how far over the limit the text is, and no longer blames the connection for a failure a retry will not fix.
+- Tabs are identified by index, so two tabs with the same title no longer collide.
+
 ### App and widget
 - `App/App.entitlements` and `Widget/TimerWidget.entitlements` declare the App Group, and `project.yml` grants it to both targets.
 - `App/PrivacyInfo.xcprivacy` and `Widget/PrivacyInfo.xcprivacy` are resources of their targets.
@@ -68,6 +82,11 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 - An analytics outage no longer blocks account deletion.
 - `purge-unverified-accounts` skips any account with a live entitlement.
 - `upsert_<kind>_lww` skips rows the table would reject, so one bad id cannot wedge a batch.
+- A second pgTAP file covers the rest of the schema: profile scoping, the entitlement view, feedback, direct item inserts, and the ungranted operations (anon reads, client entitlement writes, analytics mapping writes, anon RPC).
+- `delete-account` accepts a replay only when the requested operation id is recorded for that same account.
+- `purge-unverified-accounts` follows the newest-first listing until it reaches users inside the window, instead of stopping at 10,000 accounts.
+- `account_deletion_operations` has a retention path: a delete grant, an index on `created_at`, and a prune step controlled by `DELETION_LOG_RETENTION_DAYS`.
+- The copyable `items` migration is safe to re-apply.
 
 ### Tooling
 - `tools/rename.py` rewrites the product name, bundle ids, App Group, URL scheme and display name, refuses a dirty tree, and verifies no template value survives.
@@ -75,34 +94,26 @@ CI proves the code compiles and the unit tests pass. It does not prove behaviour
 
 ## Open findings
 
-### Highest impact
-1. **A stalled Apple sheet can block the fence.** The bridge never cancels the previous controller and has no cancellation handler, so one unresolved Apple request stalls every later sign-in and sign-out. `AccountService.swift:265`.
-2. **The sign-in generation bumps after the fence releases.** A queued sign-out can see the pre-bump value and delete the session that just succeeded. `AccountService.swift:210`.
-3. **A device with a fast clock ignores remote edits to its own rows** until real time catches up. The server clamps; the client does not mirror the clamp.
-4. **Sign-in adoption decides from local rows only.** On a fresh device it can push signed-out rows over an account that already has rows remotely. Decide from the first pull instead.
-5. **One non-row sync error still aborts every kind**, with no backoff. Classify permanent errors and quarantine the offending row.
-6. **`delete-account` verifies only a recorded operation for a decoded, unverified token.** Acceptable because that path never deletes, but a signature check via JWKS would remove the exception.
+Everything below needs either a device, a design decision, or is a documented limitation.
 
-### Medium
-- The widget's `compactTrailing` reuses the full timer, so long sessions truncate in the Dynamic Island.
-- Feedback maps every error to "check your connection", including 401 and RLS denials, and the send button greys out with no explanation past 5000 characters.
-- `NotificationPrimer` never resets `busy`, and "Not now" stays enabled while the system prompt is in flight.
-- Rating state resets `installedAt` to now when the stored blob fails to decode, and `recordLaunch` is not idempotent within a day.
-- CSV export has no UTF-8 BOM, joins rows with `\n` instead of `\r\n`, and misses a leading `\n` in the formula guard. A large export writes on the main thread.
-- `TabItem.id` is the title, so two tabs with the same title collide.
-- The app has no unit test target and no test action in the `App` scheme. The clean fix is a small `AppConfig` package rather than a hosted test target.
-- The page walk in `purge-unverified-accounts` stops at 10,000 users and GoTrue lists newest first, so old abandoned accounts are never reached.
-- Storage objects do not cascade from `auth.users`. The moment a bucket is added, deletion leaves files behind while reporting `deleted`.
-- `verify_jwt` in `config.toml` only applies through `supabase functions deploy`. A dashboard deploy makes the revenue webhook and the purge job return 401.
-- pgTAP covers the upsert and one cross-user select. It does not test direct cross-user insert or update, profiles, the entitlement view, feedback, or anon rejection.
-- Migrations are not idempotent, yet the docs say to copy one to add a table.
-- `account_deletion_operations` has no retention path and no delete grant.
+### Needs a device or a decision
+1. **The widget's compact timer can truncate in the Dynamic Island** on long sessions. A compact mode without an hours field is the fix; only a device shows whether it fits.
+2. **Storage objects do not cascade from `auth.users`.** The moment a bucket is added, deletion leaves files behind while still reporting `deleted`. Add a bucket delete plus storage policies, or document the gap.
+3. **The App target has no unit tests.** The clean fix is a small `AppConfig` package, not a hosted test target on a generated project.
+4. **The ordered base migrations are one-shot.** The copyable `items` migration is now re-appliable; the four base files are not, which avoids churn in SQL that has already been verified against a fresh database.
+5. **`Notify.cancel` can delete a newer reminder** scheduled with the same id between the removal and the re-read. A generation token in `userInfo` would fix it.
+6. **Reps use wall-clock elapsed.** A clock change mid-session distorts the number. Documented, not corrected.
+7. **`delete-account` still accepts a decoded, unverified token for a replay**, now bound to the exact operation id belonging to that account. That path cannot delete anything; a JWKS check would remove the exception entirely.
 
-### Low
-- `kind` is interpolated into PostgREST paths and RPC names. Validate it in `SyncEngine.init`.
-- `cancel` can delete a newer reminder with the same id after a reschedule.
-- Two stale `VERIFY:` comments remain in `TelemetryKit`.
-- The sync clock and wall-clock timer are both documented assumptions, not corrected ones.
+### Needs a Mac or a device
+- Whether a lock-screen Pause, Resume or End runs in the app process or the widget's, and whether the queued tap reaches the app after a cold launch.
+- Whether the Dynamic Island count-up aligns once overtime starts.
+- Whether the second `staleDate` boundary renders after the app is backgrounded.
+- RevenueCat purchase, restore and Ask to Buy with real keys.
+- PostHog delivery and opt-out behaviour.
+- Sign in with Apple on a real Apple ID, including the nonce round trip.
+- The App Group actually crossing processes.
+- The first real run of the sync integration test.
 
 ## Patterns worth copying from other projects
 
@@ -129,14 +140,3 @@ Ranked by cost to a new production app:
 7. Feature flags for a remote kill switch.
 8. A TestFlight upload path.
 
-## Needs a device
-
-None of this can be settled by a compiler or a simulator:
-
-- Whether a lock-screen Pause, Resume or End runs in the app process or the widget's, and whether the queued tap reaches the app after a cold launch.
-- Whether the Dynamic Island count-up aligns once overtime starts.
-- Whether the second `staleDate` boundary renders after the app is backgrounded.
-- RevenueCat purchase, restore and Ask to Buy with real keys.
-- PostHog delivery and opt-out behaviour.
-- Sign in with Apple on a real Apple ID, including the nonce round trip.
-- The App Group actually crossing processes.

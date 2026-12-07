@@ -1,4 +1,6 @@
 -- Copy this file to add a new synced table; rename items.
+-- It is written to be safe to re-apply: `if not exists`, policy drops, and
+-- `create or replace` mean a hand run does not fail on the second pass.
 --
 -- Example last-write-wins (LWW) sync table. Clients pull with keyset paging:
 --   select * from items where user_id = auth.uid() and id > :cursor order by id limit 1000
@@ -16,7 +18,7 @@
 --   row, then the larger serialized value wins.
 -- * RLS uses the (select auth.uid()) initplan form so it runs once per query.
 
-create table public.items (
+create table if not exists public.items (
   id text not null check (char_length(id) between 1 and 128),
   user_id uuid not null references auth.users (id) on delete cascade,
   payload jsonb not null default '{}',
@@ -28,10 +30,13 @@ create table public.items (
 
 alter table public.items enable row level security;
 
+drop policy if exists "items_select_own" on public.items;
 create policy "items_select_own" on public.items for select to authenticated
   using ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false);
+drop policy if exists "items_insert_own" on public.items;
 create policy "items_insert_own" on public.items for insert to authenticated
   with check ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false);
+drop policy if exists "items_update_own" on public.items;
 create policy "items_update_own" on public.items for update to authenticated
   using ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false)
   with check ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false);
@@ -41,10 +46,11 @@ create policy "items_update_own" on public.items for update to authenticated
 revoke all on table public.items from public, anon, authenticated;
 grant select, insert, update on table public.items to authenticated;
 
+drop trigger if exists items_touch_updated_at on public.items;
 create trigger items_touch_updated_at before update on public.items
   for each row execute function public.touch_updated_at();
 
-create function public.upsert_items_lww(rows jsonb)
+create or replace function public.upsert_items_lww(rows jsonb)
 returns void
 language plpgsql
 security invoker

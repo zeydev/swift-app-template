@@ -36,15 +36,16 @@ Deno.serve(async (request) => {
   if (!url || !serviceRoleKey) return reply('not_deleted', 'server not configured', 500);
   const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
-  // Authenticate before parsing the body so an anonymous caller learns nothing.
-  const callerId = await authenticatedCaller(admin, request.headers.get('Authorization'));
-  if (!callerId) return reply('not_deleted', 'missing or invalid session', 401);
-
+  // Authenticate before trusting anything else. A replayed deletion can only use
+  // the decoded sub when the requested operation id belongs to that same account.
   const body = await request.json().catch(() => null) as
     { operationId?: unknown; appleAuthorizationCode?: unknown } | null;
   const operationId = typeof body?.operationId === 'string' && UUID_PATTERN.test(body.operationId)
     ? body.operationId.toLowerCase()
     : null;
+
+  const callerId = await authenticatedCaller(admin, request.headers.get('Authorization'), operationId);
+  if (!callerId) return reply('not_deleted', 'missing or invalid session', 401);
   if (!operationId) return reply('not_deleted', 'operationId must be a UUID', 400);
 
   // Idempotency: a stored outcome for this operation wins.
@@ -108,23 +109,26 @@ Deno.serve(async (request) => {
  *
  * `getUser` validates the token itself. The decoded-payload fallback exists only
  * for a retry after the account is already deleted, when `getUser` can no longer
- * resolve it: the sub is accepted only if this project already has a recorded
- * deletion for it, and that path returns a stored outcome without changing
- * anything. Never move a destructive step onto the fallback path.
+ * resolve it: the sub is accepted only when the requested operation id is already
+ * recorded for that same account, and that path returns a stored outcome without
+ * changing anything. Never move a destructive step onto the fallback path.
  */
-async function authenticatedCaller(admin: SupabaseClient, authorization: string | null): Promise<string | null> {
+async function authenticatedCaller(
+  admin: SupabaseClient, authorization: string | null, operationId: string | null,
+): Promise<string | null> {
   const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
   if (!token) return null;
   const { data, error } = await admin.auth.getUser(token);
   if (!error && data?.user?.id) return data.user.id.toLowerCase();
   const sub = decodeJwtPayload(token)?.sub;
-  if (typeof sub !== 'string' || !UUID_PATTERN.test(sub)) return null;
+  if (typeof sub !== 'string' || !UUID_PATTERN.test(sub) || !operationId) return null;
   const { data: prior } = await admin
     .from('account_deletion_operations')
     .select('user_id')
     .eq('user_id', sub.toLowerCase())
-    .limit(1);
-  return prior && prior.length > 0 ? sub.toLowerCase() : null;
+    .eq('operation_id', operationId)
+    .maybeSingle();
+  return prior ? sub.toLowerCase() : null;
 }
 
 // ---------- PostHog ----------

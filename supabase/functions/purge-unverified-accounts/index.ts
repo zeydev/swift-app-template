@@ -15,8 +15,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { json, secretMatches } from '../_shared/http.ts';
 
 const PAGE_SIZE = 100;
-// ponytail: scans at most 10,000 users per run; switch to a filtered SQL query past that.
-const MAX_PAGES = 100;
+// The admin listing is newest first, so the scan stops as soon as it reaches a
+// user inside the window. This ceiling only bounds a pathological project.
+const MAX_PAGES = 500;
 const BATCH_SIZE = 100;
 const env = (name: string) => Deno.env.get(name);
 
@@ -79,11 +80,14 @@ Deno.serve(async (request) => {
     // Page the read-only listing first; deleting while paging would shift offsets.
     const batch: string[] = [];
     let scanned = 0;
-    for (let page = 1; page <= MAX_PAGES && batch.length < BATCH_SIZE; page += 1) {
+    let reachedNewer = false;
+    for (let page = 1; page <= MAX_PAGES && batch.length < BATCH_SIZE && !reachedNewer; page += 1) {
       const { data, error } = await admin.auth.admin.listUsers({ page, perPage: PAGE_SIZE });
       if (error) throw error;
       scanned += data.users.length;
       for (const user of data.users as AuthUser[]) {
+        // Newest first: once a user is inside the window, every later page is too.
+        if (!(Date.parse(user.created_at) < cutoffMs)) { reachedNewer = true; continue; }
         if (batch.length < BATCH_SIZE && isCandidate(user, cutoffMs, false) && await fullCandidate(user.id)) {
           batch.push(user.id);
         }
@@ -91,7 +95,9 @@ Deno.serve(async (request) => {
       if (data.users.length < PAGE_SIZE) break;
     }
 
-    const summary = { dryRun, scanned, candidates: batch.length, deleted: 0, skipped: 0, failed: 0 };
+    const summary = {
+      dryRun, scanned, candidates: batch.length, deleted: 0, skipped: 0, failed: 0, operationRowsPruned: 0,
+    };
     if (!dryRun) {
       for (const id of batch) {
         try {
@@ -101,6 +107,17 @@ Deno.serve(async (request) => {
         } catch {
           summary.failed += 1;
         }
+      }
+
+      // Operation rows outlive the user, so they need their own expiry.
+      const retentionDays = Number(env('DELETION_LOG_RETENTION_DAYS') ?? '30');
+      if (Number.isFinite(retentionDays) && retentionDays >= 1) {
+        const before = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+        const { count } = await admin
+          .from('account_deletion_operations')
+          .delete({ count: 'exact' })
+          .lt('created_at', before);
+        summary.operationRowsPruned = count ?? 0;
       }
     }
     console.log('[purge-unverified-accounts]', JSON.stringify(summary));

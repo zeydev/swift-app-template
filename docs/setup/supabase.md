@@ -70,6 +70,7 @@ Set these with `supabase secrets set NAME=value` (or Edge Functions, then Secret
 | `REVENUECAT_SECRET_API_KEY` | revenuecat-webhook | RevenueCat secret API key (v1, starts with `sk_`). The webhook re-reads the subscriber with it so the latest state always wins. |
 | `CRON_SECRET` | purge-unverified-accounts | A long random string you make. Sent by the pg_cron job in a header (see `supabase/README.md`). |
 | `PURGE_AFTER_DAYS` | purge-unverified-accounts | Optional. Days before an unconfirmed account is deleted. Default 7. |
+| `DELETION_LOG_RETENTION_DAYS` | purge-unverified-accounts | Optional. Days to keep `account_deletion_operations` rows. Default 30. |
 
 Make a random secret with `openssl rand -hex 32`.
 

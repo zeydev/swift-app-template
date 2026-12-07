@@ -19,7 +19,11 @@ public actor SyncEngine {
   public init(client: SupabaseClient, store: LocalStore, kinds: [String]) {
     self.client = client
     self.store = store
-    self.kinds = kinds
+    // `kind` becomes a PostgREST path and an RPC name, so a dynamic value could
+    // reach any endpoint. Static values are fine; a typo is caught here instead.
+    let valid = kinds.filter { $0.range(of: "^[a-z][a-z0-9_]{0,62}$", options: .regularExpression) != nil }
+    assert(valid.count == kinds.count, "SyncEngine kinds must be lowercase table names: \(kinds)")
+    self.kinds = valid
   }
 
   /// Call whenever `AccountService.userId` changes (including nil on sign-out).

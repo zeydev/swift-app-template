@@ -20,7 +20,7 @@ Test: `supabase test db` runs `tests/upsert_items_lww.test.sql` (newer wins, old
 |---|---|---|
 | `delete-account` | POST with the user's JWT, body `{"operationId","appleAuthorizationCode"?}`. Purges the PostHog person if configured, revokes the Apple token (best effort, never blocks), deletes the auth user. Returns `deleted`, `not_deleted` or `unknown`. Same `operationId` returns the same outcome. | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, `POSTHOG_HOST` (optional, default `https://us.posthog.com`), `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_CLIENT_ID` |
 | `revenuecat-webhook` | Checks the `Authorization` header, reserves a snapshot order, reads current subscriber state from RevenueCat, writes `user_entitlements` only if newer. Ignores sandbox and non-UUID app user ids. | `REVENUECAT_WEBHOOK_SECRET`, `REVENUECAT_SECRET_API_KEY` |
-| `purge-unverified-accounts` | Deletes email-only accounts not confirmed after N days. Header `x-cron-secret`. Body `{"dryRun":true}` only counts. | `CRON_SECRET`, `PURGE_AFTER_DAYS` (optional, default 7) |
+| `purge-unverified-accounts` | Deletes email-only accounts not confirmed after N days. Header `x-cron-secret`. Body `{"dryRun":true}` only counts. Prunes old deletion-log rows on each run. | `CRON_SECRET`, `PURGE_AFTER_DAYS` (optional, default 7), `DELETION_LOG_RETENTION_DAYS` (optional, default 30) |
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the platform. `verify_jwt` per function is set in `config.toml`.
 
@@ -38,6 +38,8 @@ supabase secrets set APPLE_TEAM_ID=... APPLE_KEY_ID=... APPLE_CLIENT_ID=... APPL
 ```
 
 In RevenueCat, set the webhook URL to `https://<ref>.supabase.co/functions/v1/revenuecat-webhook` and the Authorization header to the same value as `REVENUECAT_WEBHOOK_SECRET`.
+
+Deploy with the CLI, not the dashboard. `config.toml` turns JWT verification off for `revenuecat-webhook` and `purge-unverified-accounts`, and only `supabase functions deploy` applies that setting. A dashboard deploy leaves verification on, so RevenueCat gets 401s and the cron job gets 401s, and the only symptom is missing entitlements and a growing pile of unverified accounts.
 
 Edit `config.toml` redirect URLs to your `APP_URL_SCHEME`, then push auth config with `supabase config push`.
 
