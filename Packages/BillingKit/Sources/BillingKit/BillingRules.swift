@@ -11,8 +11,11 @@ public enum TrialEligibility: Equatable, Sendable {
 
 public enum BillingRules {
     /// Test Store keys start with "test_". Release builds must refuse them.
+    /// Trim first: a stray space from a hand-edited xcconfig must not slip a
+    /// test key past this check.
     public static func isBlockedTestKey(_ apiKey: String, isDebugBuild: Bool) -> Bool {
-        apiKey.hasPrefix("test_") && !isDebugBuild
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.hasPrefix("test_") && !isDebugBuild
     }
 
     public static var isDebugBuild: Bool {

@@ -4,7 +4,7 @@ import UserNotifications
 /// OS permission. Kept separate from the user's in-app "reminders on" choice
 /// (Tempo F-014): the OS grant is a capability, the in-app toggle is intent.
 /// Schedule only when both are true; store the in-app choice in the app.
-public enum NotifyPermission: Sendable {
+public enum NotifyPermission: Sendable, Equatable {
     case notDetermined, denied, provisional, authorized
 }
 

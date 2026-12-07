@@ -9,6 +9,7 @@ import Foundation
 public actor ActivityUpdateSerializer {
     public static let shared = ActivityUpdateSerializer()
     private var chains: [String: Task<Void, Never>] = [:]
+    private var states: [String: TimerActivityAttributes.ContentState] = [:]
 
     @discardableResult
     public func enqueue(activityId: String, _ work: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
@@ -21,16 +22,57 @@ public actor ActivityUpdateSerializer {
         return task
     }
 
-    /// Call once an activity has ended so the dictionary does not grow.
+    /// The last state this process pushed, which is newer than
+    /// `activity.content.state` until the system accepts the update.
+    func current(_ activityId: String, fallback: TimerActivityAttributes.ContentState) -> TimerActivityAttributes.ContentState {
+        states[activityId] ?? fallback
+    }
+
+    func store(_ state: TimerActivityAttributes.ContentState, for activityId: String) {
+        states[activityId] = state
+    }
+
+    /// Applies a read-modify-write inside the chain. Reading the system's copy
+    /// before an in-flight update lands would let a pause followed by a resume
+    /// see the pre-pause state and silently do nothing.
+    func mutate(
+        activityId: String,
+        fallback: TimerActivityAttributes.ContentState,
+        _ change: @escaping @Sendable (inout TimerActivityAttributes.ContentState) -> Void
+    ) async {
+        let before = current(activityId, fallback: fallback)
+        await enqueue(activityId: activityId) {
+            var state = await self.current(activityId, fallback: before)
+            change(&state)
+            await self.store(state, for: activityId)
+            if let activity = TimerActivityOps.running(activityId) {
+                let content = ActivityContent(state: state, staleDate: state.staleDate(now: Date()))
+                await activity.update(content)
+            }
+        }.value
+    }
+
+    /// Call once an activity has ended so the dictionaries do not grow.
     public func clear(activityId: String) {
         chains.removeValue(forKey: activityId)
+        states.removeValue(forKey: activityId)
     }
 }
 
 /// State transitions shared by the controller and the lock-screen intents.
 public enum TimerActivityOps {
+    /// Only an activity that can still be updated. ActivityKit keeps ended
+    /// activities in `activities` for hours, so an id alone proves nothing.
     public static func running(_ id: String) -> Activity<TimerActivityAttributes>? {
-        Activity<TimerActivityAttributes>.activities.first { $0.id == id }
+        Activity<TimerActivityAttributes>.activities.first { $0.id == id && isLive($0.activityState) }
+    }
+
+    static func isLive(_ state: ActivityState) -> Bool {
+        switch state {
+        case .active, .stale: return true
+        case .ended, .dismissed: return false
+        @unknown default: return false
+        }
     }
 
     /// Pushes `state` (with its staleDate) through the serializer and waits.
@@ -38,6 +80,7 @@ public enum TimerActivityOps {
         let content = ActivityContent(state: state, staleDate: state.staleDate(now: Date()))
         // VERIFY: Activity is Sendable under StrictConcurrency; if not, capture activity.id and re-look it up inside.
         await ActivityUpdateSerializer.shared.enqueue(activityId: activity.id) {
+            await ActivityUpdateSerializer.shared.store(state, for: activity.id)
             await activity.update(content)
         }.value
     }
@@ -45,34 +88,33 @@ public enum TimerActivityOps {
     /// Freezes the widget on the current elapsed snapshot.
     public static func pause(activityId: String) async {
         guard let activity = running(activityId) else { return }
-        var s = activity.content.state
-        guard !s.isPaused else { return }
-        s.pausedElapsed = s.elapsed(at: Date())
-        s.isPaused = true
-        await push(activity, s)
+        await ActivityUpdateSerializer.shared.mutate(activityId: activityId, fallback: activity.content.state) { s in
+            guard !s.isPaused else { return }
+            s.pausedElapsed = s.elapsed(at: Date())
+            s.isPaused = true
+        }
     }
 
     /// Restarts ticking from the frozen snapshot.
     public static func resume(activityId: String) async {
         guard let activity = running(activityId) else { return }
-        var s = activity.content.state
-        guard s.isPaused else { return }
-        s.virtualStartDate = Date().addingTimeInterval(-Double(s.pausedElapsed))
-        s.isPaused = false
-        await push(activity, s)
+        await ActivityUpdateSerializer.shared.mutate(activityId: activityId, fallback: activity.content.state) { s in
+            guard s.isPaused else { return }
+            s.virtualStartDate = Date().addingTimeInterval(-Double(s.pausedElapsed))
+            s.isPaused = false
+        }
     }
 
     /// Ends after any queued update has landed, so a final in-flight push can
     /// never arrive after the activity was dismissed.
     public static func end(activityId: String) async {
         guard let activity = running(activityId) else { return }
-        PendingTimerActionQueue.shared.discard(activityId: activityId)
-        var final = activity.content.state
-        final.pausedElapsed = final.elapsed(at: Date())
-        final.isPaused = true
-        let content = ActivityContent(state: final, staleDate: nil)
         await ActivityUpdateSerializer.shared.enqueue(activityId: activityId) {
-            await activity.end(content, dismissalPolicy: .immediate)
+            PendingTimerActionQueue.shared.discard(activityId: activityId)
+            var final = await ActivityUpdateSerializer.shared.current(activityId, fallback: activity.content.state)
+            final.pausedElapsed = final.elapsed(at: Date())
+            final.isPaused = true
+            await activity.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .immediate)
         }.value
         await ActivityUpdateSerializer.shared.clear(activityId: activityId)
     }
@@ -127,7 +169,13 @@ public final class TimerActivityController {
     /// Pushes the app's authoritative elapsed time. Call on state changes and
     /// target edits, not on a timer; the visual tick is native.
     public func update(elapsed: Int, isPaused: Bool, targetSeconds: Int?, wrapUpBufferSeconds: Int = 15 * 60) async {
-        guard let id = activityId, let activity = TimerActivityOps.running(id) else { return }
+        guard let id = activityId else { return }
+        guard let activity = TimerActivityOps.running(id) else {
+            // Swiped away, dismissed, or ended by the system. Drop the id so a
+            // caller can request a fresh activity instead of updating nothing.
+            activityId = nil
+            return
+        }
         let state = TimerActivityAttributes.ContentState(
             elapsed: elapsed, targetSeconds: targetSeconds, isPaused: isPaused, wrapUpBufferSeconds: wrapUpBufferSeconds
         )
@@ -153,6 +201,21 @@ public final class TimerActivityController {
         activityId = nil
         for activity in Activity<TimerActivityAttributes>.activities {
             await TimerActivityOps.end(activityId: activity.id)
+        }
+    }
+
+    /// Call at launch, passing the activity id saved beside your session.
+    /// Ends activities that do not belong to the restored session, and drops an
+    /// id the system already ended, so a crashed rep cannot leave a timer
+    /// ticking on the lock screen until someone starts a new one.
+    public func reconcile(keeping savedActivityId: String?) async {
+        for activity in Activity<TimerActivityAttributes>.activities where activity.id != savedActivityId {
+            await TimerActivityOps.end(activityId: activity.id)
+        }
+        if let savedActivityId, TimerActivityOps.running(savedActivityId) != nil {
+            activityId = savedActivityId
+        } else {
+            activityId = nil
         }
     }
 

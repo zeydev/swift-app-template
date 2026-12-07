@@ -1,5 +1,19 @@
 # Tools
 
+## rename.py
+
+Renames the template for a new app. It rewrites the product name, the app and widget bundle ids, the App Group id, the URL scheme and the display name in every text file, then checks that no template value survives.
+
+```sh
+python3 tools/rename.py --name Tempo --bundle-id com.zey.tempo --dry-run
+python3 tools/rename.py --name Tempo --bundle-id com.zey.tempo --display-name "Tempo Focus" --scheme tempo
+```
+
+- It refuses to run on a dirty working tree unless you pass `--force`, so a bad rename is one `git checkout .` away from undone.
+- `--dry-run` prints every file it would touch and writes nothing.
+- The widget bundle id keeps its `.widget` suffix, and the App Group becomes `group.<bundle id>`.
+- After it runs, regenerate the project with `xcodegen` and register the new App Group on both App IDs in the developer portal.
+
 ## asc.py
 
 A small App Store Connect API client. It signs an ES256 JWT with your API key and sends one request. It prints `HTTP <status>` on the first line and the JSON body after it.

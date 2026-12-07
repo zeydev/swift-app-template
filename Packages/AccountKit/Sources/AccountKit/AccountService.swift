@@ -165,6 +165,15 @@ public final class AccountService {
     isRecoveringPassword = false
   }
 
+  // MARK: Feedback
+
+  /// Inserts the caller's feedback. The `feedback` table grants insert only and
+  /// defaults `user_id` to `auth.uid()`, so the body is the whole payload.
+  public func submitFeedback(_ body: String) async throws {
+    guard client.auth.currentSession != nil else { throw AccountError.notSignedIn }
+    try await client.from("feedback").insert(["body": body]).execute()
+  }
+
   // MARK: Account deletion
 
   /// Deletes the remote account. Signs out locally only on `.deleted`. On `.unknown` the caller must keep local data

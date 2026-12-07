@@ -66,4 +66,11 @@ public enum Telemetry {
         guard configured, consent else { return }
         PostHogSDK.shared.capture(event.name, properties: event.properties.mapValues(\.raw))
     }
+
+    /// Reports a non-fatal error, subject to the same consent gate as events.
+    /// Call it from a `do/catch` where the app would otherwise swallow the error.
+    public static func capture(error: Error, properties: [String: Any]? = nil) {
+        guard configured, consent else { return }
+        PostHogSDK.shared.captureException(error, properties: properties)
+    }
 }

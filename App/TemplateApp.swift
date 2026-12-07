@@ -2,9 +2,11 @@ import AccountKit
 import BillingKit
 import DataKit
 import DesignKit
+import NotifyKit
 import SwiftUI
 import TelemetryKit
 import TimerActivityKit
+import UXKit
 
 /// Reads the contract keys that Info.plist fills in from Config.xcconfig.
 struct AppConfig {
@@ -105,6 +107,12 @@ final class FocusSession {
         await activity.end()
     }
 
+    /// Ends activities that survived a crash. The demo does not persist the
+    /// activity id, so anything still running belongs to a dead session.
+    func reconcile() async {
+        await activity.reconcile(keeping: nil)
+    }
+
     /// Replays lock-screen taps recorded while the app was not running.
     func applyPendingTaps() async {
         for tap in activity.drainPendingActions(for: activityId) {
@@ -138,8 +146,10 @@ struct TemplateApp: App {
         self.store = store
         self.sync = store.map { SyncEngine(client: account.client, store: $0, kinds: [Item.kind]) }
         Telemetry.configure(apiKey: config.postHogAPIKey, host: config.postHogHost)
-        // The demo never opts in. Call this from your own consent screen.
+        // The demo reads its choice from Settings. Call this from your own consent screen otherwise.
         Telemetry.setConsent(UserDefaults.standard.bool(forKey: "analyticsConsent"))
+        Notify.installDelegate()
+        RatingPrompt(ownerId: nil).recordLaunch()
     }
 
     /// Opens the local database, moving a corrupt file aside once instead of
@@ -162,14 +172,14 @@ struct TemplateApp: App {
                         tabs: [
                             TabItem("Focus", systemImage: "timer"),
                             TabItem("Library", systemImage: "books.vertical"),
-                            TabItem("Profile", systemImage: "person.crop.circle"),
+                            TabItem("Settings", systemImage: "gearshape"),
                         ],
                         selection: $tab
                     ) { index in
                         switch index {
                         case 0: RepScreen(session: focus)
                         case 1: LibraryScreen(store: store, sync: sync)
-                        default: ProfileView(account: account)
+                        default: SettingsScreen(account: account, billing: billing, store: store)
                         }
                     }
                 } else {
@@ -182,6 +192,8 @@ struct TemplateApp: App {
                 }
             }
             .onOpenURL { url in Task { await account.handleOpenURL(url) } }
+            .preferredColorScheme(.light)   // TempoTheme is light only
+            .task { await focus.reconcile() }
             .onChange(of: account.userId, initial: true) { _, userId in
                 // The restore pass emits nil before the stored session lands.
                 if account.isRestoringSession && userId == nil { return }
@@ -217,6 +229,7 @@ struct Item: SyncRecord {
 private struct RepScreen: View {
     let session: FocusSession
     @Environment(\.theme) private var theme
+    @Environment(\.requestReview) private var requestReview
 
     var body: some View {
         VStack(spacing: 20) {
@@ -237,8 +250,13 @@ private struct RepScreen: View {
                         }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    Button("End") { Task { await session.stop() } }
-                        .buttonStyle(SecondaryButtonStyle())
+                    Button("End") {
+                        Task {
+                            await session.stop()
+                            rateAfterRep()
+                        }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
             } else {
                 Button("Start rep") { Task { await session.start() } }
@@ -249,6 +267,14 @@ private struct RepScreen: View {
                 .foregroundStyle(theme.textMuted)
         }
         .padding(24)
+    }
+
+    /// Asked after a finished rep, never from a button: iOS ignores a review
+    /// request that looks like an in-app prompt for it.
+    private func rateAfterRep() {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        // The demo has no account here, so the guest owner keeps the state.
+        if RatingPrompt(ownerId: nil).positiveMoment(appVersion: version) { requestReview() }
     }
 }
 
@@ -317,64 +343,3 @@ private struct LibraryScreen: View {
     }
 }
 
-private struct ProfileView: View {
-    let account: AccountService
-    @Environment(\.theme) private var theme
-    @State private var email = ""
-    @State private var password = ""
-    @State private var newPassword = ""
-    @State private var message: String?
-
-    var body: some View {
-        VStack(spacing: 12) {
-            if account.isRecoveringPassword {
-                Text("Choose a new password").font(theme.display(size: 22))
-                SecureField("New password", text: $newPassword).textContentType(.newPassword)
-                Button("Save password") { run { try await account.updatePassword(newPassword) } }
-                    .buttonStyle(PrimaryButtonStyle())
-                Button("Not now") { account.cancelPasswordRecovery() }
-                    .buttonStyle(SecondaryButtonStyle())
-            } else if let userId = account.userId {
-                Text("Signed in as \(userId)").font(theme.body(size: 13)).foregroundStyle(theme.textMuted)
-                Button("Sign out") { run { try await account.signOut() } }
-                    .buttonStyle(SecondaryButtonStyle())
-                Button("Delete account", role: .destructive) {
-                    Task {
-                        switch await account.deleteAccount() {
-                        case .deleted: message = "Account deleted."
-                        case .notDeleted(let reason): message = reason
-                        case .unknown: message = "Deletion status unknown. Try again."
-                        }
-                    }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-            } else {
-                TextField("Email", text: $email)
-                    .textContentType(.emailAddress)
-                    .keyboardType(.emailAddress)
-                    .textInputAutocapitalization(.never)
-                SecureField("Password", text: $password).textContentType(.password)
-                Button("Sign in") { run { try await account.signIn(email: email, password: password) } }
-                    .buttonStyle(PrimaryButtonStyle())
-                Button("Sign in with Apple") { run { try await account.signInWithApple() } }
-                    .buttonStyle(SecondaryButtonStyle())
-            }
-            if let text = message ?? account.linkError?.localizedDescription {
-                Text(text).font(theme.body(size: 13)).foregroundStyle(theme.danger)
-            }
-        }
-        .textFieldStyle(.roundedBorder)
-        .padding(24)
-    }
-
-    private func run(_ action: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await action()
-                message = nil
-            } catch {
-                message = error.localizedDescription
-            }
-        }
-    }
-}

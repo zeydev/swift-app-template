@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreHaptics
 import UIKit
 
@@ -65,7 +66,11 @@ public final class HapticEngine: @unchecked Sendable {
             fallback(pattern)
             return false
         }
-        return fire(pattern.events.map(transient))
+        if fire(pattern.events.map(transient)) { return true }
+        // Core Haptics exists but this play failed, for example because the engine
+        // stopped between calls. Degrade to a plain impact instead of silence.
+        fallback(pattern)
+        return false
     }
 
     private func fallback(_ pattern: HapticPattern) {
@@ -79,6 +84,13 @@ public final class HapticEngine: @unchecked Sendable {
 
     private func boot() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
+        // A haptic tap must not stop the user's music. Without a category the app
+        // inherits soloAmbient, and the first haptic interrupts whatever is
+        // playing. `.ambient` with mixing keeps other audio going. If this app
+        // plays its own audio, use `.playback` with the same option.
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
         supportsHaptics = true
         do {
             let e = try CHHapticEngine()

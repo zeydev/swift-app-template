@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 public protocol Theme: Sendable {
     var background: Color { get }
@@ -14,7 +15,19 @@ public protocol Theme: Sendable {
     func body(size: CGFloat) -> Font
 }
 
+public extension Theme {
+    /// Scales a point size with the user's text size setting. Use it from
+    /// `display(size:)` and `body(size:)` so a custom theme also scales.
+    /// Without this, every font is fixed and the app ignores Dynamic Type.
+    func scaled(_ size: CGFloat, _ style: UIFont.TextStyle,
+                weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: UIFontMetrics(forTextStyle: style).scaledValue(for: size), weight: weight, design: design)
+    }
+}
+
 /// Tempo palette (tempo/mobile/src/shared/lib/colors.ts). Light only, like Tempo.
+/// `positive` and `warning` are darkened for text use: the lighter originals were
+/// 3.76:1 and 3.45:1 on `background`, under the 4.5:1 AA floor.
 public struct TempoTheme: Theme {
     public init() {}
     public var background: Color { Color(hex: 0xF8F2E6) }  // paper
@@ -23,14 +36,18 @@ public struct TempoTheme: Theme {
     public var textMuted: Color { Color(hex: 0x6F6860) }   // ink-soft-strong, 4.92:1 on paper
     public var rule: Color { Color(hex: 0xDDD4C4) }
     public var accent: Color { Color(hex: 0xA33028) }      // ember
-    public var positive: Color { Color(hex: 0x5C8567) }    // sage
-    public var warning: Color { Color(hex: 0xA37A4F) }     // clay
+    public var positive: Color { Color(hex: 0x4A7156) }    // sage, 5.0:1 on paper
+    public var warning: Color { Color(hex: 0x855F38) }     // clay, 5.1:1 on paper
     public var danger: Color { Color(hex: 0xC2380A) }      // rust
-    public func display(size: CGFloat) -> Font { .system(size: size, weight: .medium, design: .serif) }
-    public func body(size: CGFloat) -> Font { .system(size: size) }
+    public func display(size: CGFloat) -> Font {
+        scaled(size, .title2, weight: .medium, design: .serif)
+    }
+    public func body(size: CGFloat) -> Font {
+        scaled(size, .body)
+    }
 }
 
-extension Color {
+public extension Color {
     init(hex: UInt32) {
         self.init(
             red: Double((hex >> 16) & 0xFF) / 255,

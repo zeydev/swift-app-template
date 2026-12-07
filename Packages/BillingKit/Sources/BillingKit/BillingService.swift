@@ -6,7 +6,11 @@ public enum BillingError: Error, Equatable {
     case notConfigured
     case packageNotFound(String)
     case cancelled
+    /// Ask to Buy or SCA: the purchase is waiting for approval, so it is neither
+    /// a failure nor a grant. Listen to `customerInfoStream` for the outcome.
+    case pending
     case nothingToRestore
+    case noOffering
 }
 
 /// One paywall row, built from the current RevenueCat offering.
@@ -24,11 +28,15 @@ public final class BillingService {
     public static let entitlementId = "premium"
 
     public private(set) var isPremium = false
+    /// False until the first `CustomerInfo` arrives. A paywall gate should wait
+    /// for this instead of treating the initial `false` as "not subscribed".
+    public private(set) var hasLoadedEntitlement = false
     public private(set) var packages: [BillingPackage] = []
     /// False when the key was missing or refused; every call then throws `.notConfigured`.
     public let isConfigured: Bool
 
     @ObservationIgnored private var rcPackages: [String: Package] = [:]
+    @ObservationIgnored private var warnedAboutEntitlement = false
     @ObservationIgnored private var tail: Task<Void, Never>?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
 
@@ -62,30 +70,46 @@ public final class BillingService {
         return try await task.value
     }
 
-    /// Pass nil on sign-out. Never throws; on failure `isPremium` keeps its last verified value.
-    public func identify(userId: String?) async {
-        guard isConfigured else { return }
-        _ = try? await enqueue { [self] in
-            if let userId {
-                if Purchases.shared.appUserID != userId {
-                    let (info, _) = try await Purchases.shared.logIn(userId)
-                    apply(info)
+    /// Pass nil on sign-out. Returns false when the identity could not be applied,
+    /// so a caller can refuse a purchase that would otherwise attach to the
+    /// anonymous RevenueCat id. `isPremium` keeps its last verified value.
+    @discardableResult
+    public func identify(userId: String?) async -> Bool {
+        guard isConfigured else { return false }
+        do {
+            try await enqueue { [self] in
+                if let userId {
+                    if Purchases.shared.appUserID != userId {
+                        let (info, _) = try await Purchases.shared.logIn(userId)
+                        apply(info)
+                    } else {
+                        apply(try await Purchases.shared.customerInfo())
+                    }
+                } else if !Purchases.shared.isAnonymous {
+                    apply(try await Purchases.shared.logOut())
                 } else {
-                    apply(try await Purchases.shared.customerInfo())
+                    isPremium = false
                 }
-            } else if !Purchases.shared.isAnonymous {
-                apply(try await Purchases.shared.logOut())
-            } else {
-                isPremium = false
             }
+            return true
+        } catch {
+            return false
         }
     }
 
     /// Loads the current offering into `packages`, with trial eligibility per package.
+    /// Throws `.noOffering` when the project has no current offering, which would
+    /// otherwise render an empty paywall with nothing to explain it.
     public func loadOfferings() async throws {
         guard isConfigured else { throw BillingError.notConfigured }
         try await enqueue { [self] in
-            let available = try await Purchases.shared.offerings().current?.availablePackages ?? []
+            guard let current = try await Purchases.shared.offerings().current,
+                  !current.availablePackages.isEmpty else {
+                rcPackages = [:]
+                packages = []
+                throw BillingError.noOffering
+            }
+            let available = current.availablePackages
             // VERIFY: async overload `checkTrialOrIntroDiscountEligibility(packages:)` returns [Package: IntroEligibility].
             let eligibility = await Purchases.shared.checkTrialOrIntroDiscountEligibility(packages: available)
             rcPackages = Dictionary(available.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
@@ -103,11 +127,17 @@ public final class BillingService {
 
     public func purchase(packageId: String) async throws {
         guard isConfigured else { throw BillingError.notConfigured }
-        try await enqueue { [self] in
-            guard let pkg = rcPackages[packageId] else { throw BillingError.packageNotFound(packageId) }
-            let result = try await Purchases.shared.purchase(package: pkg)
-            if result.userCancelled { throw BillingError.cancelled }
-            apply(result.customerInfo)
+        do {
+            try await enqueue { [self] in
+                guard let pkg = rcPackages[packageId] else { throw BillingError.packageNotFound(packageId) }
+                let result = try await Purchases.shared.purchase(package: pkg)
+                if result.userCancelled { throw BillingError.cancelled }
+                apply(result.customerInfo)
+            }
+        } catch let error as BillingError {
+            throw error
+        } catch {
+            throw Self.mapPurchaseError(error)
         }
     }
 
@@ -124,6 +154,27 @@ public final class BillingService {
 
     private func apply(_ info: CustomerInfo) {
         isPremium = info.entitlements[Self.entitlementId]?.isActive == true
+        hasLoadedEntitlement = true
+        #if DEBUG
+        if !warnedAboutEntitlement, info.entitlements[Self.entitlementId] == nil, !info.entitlements.all.isEmpty {
+            warnedAboutEntitlement = true
+            // The usual cause of "premium never unlocks": the project's entitlement
+            // has a different identifier, so every gate reads false forever.
+            print("[BillingKit] No '\(Self.entitlementId)' entitlement. RevenueCat returned: "
+                  + info.entitlements.all.keys.sorted().joined(separator: ", "))
+        }
+        #endif
+    }
+
+    /// Ask to Buy and SCA arrive as thrown errors, not as `userCancelled`.
+    /// Mapping them keeps the UI from offering "try again" on a pending purchase.
+    nonisolated static func mapPurchaseError(_ error: Error) -> Error {
+        guard let code = error as? ErrorCode else { return error }
+        switch code {
+        case .purchaseCancelledError: return BillingError.cancelled
+        case .paymentPendingError: return BillingError.pending
+        default: return error
+        }
     }
 
     /// An unanswered or failed check stays `.unknown`, never `.eligible`.

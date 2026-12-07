@@ -30,7 +30,7 @@ CI compiles everything on every push and pull request: `App` and `TimerWidget` t
 
 ## Start a new app
 
-1. Copy this folder and rename it.
+1. Copy this folder, then run the rename script instead of editing ids by hand: `python3 tools/rename.py --name MyApp --bundle-id com.you.myapp --dry-run`, then again without `--dry-run`. It rewrites the product name, bundle ids, App Group, URL scheme and display name, and checks that no template value survives.
 2. Follow `docs/setup/checklist.md` for the online services.
 3. Follow `App/README.md` to create the Xcode project and add the local packages.
 4. Replace `TempoTheme` with your own `Theme`, the logo in `LaunchIntro`, and the placeholder tabs.
