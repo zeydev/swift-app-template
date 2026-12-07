@@ -1,0 +1,42 @@
+# Minimal local + deploy config. Link a real project with `supabase link`.
+project_id = "myapp"
+
+[auth]
+# Replace "myapp" with your APP_URL_SCHEME.
+site_url = "myapp://auth/callback"
+additional_redirect_urls = ["myapp://auth/callback", "myapp://reset-password"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+double_confirm_changes = true
+
+# Custom SMTP is needed in production; the built-in sender is heavily rate limited.
+# For Resend, see https://resend.com/docs/send-with-supabase-smtp and docs/setup/.
+# [auth.email.smtp]
+# enabled = true
+# host = "smtp.resend.com"
+# port = 465
+# user = "resend"
+# pass = "env(RESEND_API_KEY)"
+# admin_email = "no-reply@example.com"
+# sender_name = "MyApp"
+
+[auth.external.apple]
+# Native Sign in with Apple: set client_id to the app bundle id.
+enabled = false
+client_id = ""
+secret = ""
+
+[functions.delete-account]
+# The gateway verifies the caller's JWT before the handler runs.
+verify_jwt = true
+
+[functions.revenuecat-webhook]
+# RevenueCat has no Supabase JWT. The handler checks REVENUECAT_WEBHOOK_SECRET.
+verify_jwt = false
+
+[functions.purge-unverified-accounts]
+# A scheduler has no JWT. The handler checks the x-cron-secret header against CRON_SECRET.
+verify_jwt = false

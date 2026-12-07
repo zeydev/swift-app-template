@@ -1,0 +1,245 @@
+﻿// Deletes the caller's own account.
+//
+// POST, Authorization: Bearer <user JWT>
+// Body:     {"operationId": "<uuid>", "appleAuthorizationCode": "<optional>"}
+// Response: {"outcome": "deleted" | "not_deleted" | "unknown", "message"?: string}
+//
+// deleted     = the auth user is confirmed gone.
+// not_deleted = the auth user is confirmed to still exist.
+// unknown     = a destructive step may have happened; the client keeps local data and retries
+//               with the same operationId, which re-derives the outcome from whether the user exists.
+//
+// Order: PostHog person purge (if configured), Apple token revocation (best effort, never
+// blocks), then auth.admin.deleteUser. All app tables cascade from auth.users.
+//
+// The gateway verifies the JWT (verify_jwt = true in config.toml), so its `sub` claim is
+// trusted. We read it from the token instead of calling auth.getUser(), because a retry after
+// a successful delete still carries a valid JWT for a user that no longer exists.
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { json, UUID_PATTERN } from '../_shared/http.ts';
+
+type Outcome = 'deleted' | 'not_deleted' | 'unknown';
+const HTTP_TIMEOUT_MS = 15_000;
+const env = (name: string) => Deno.env.get(name);
+
+function reply(outcome: Outcome, message?: string, status = 200): Response {
+  return json(status, message ? { outcome, message } : { outcome });
+}
+
+Deno.serve(async (request) => {
+  if (request.method !== 'POST') return json(405, { error: 'method not allowed' });
+
+  const callerId = jwtSubject(request.headers.get('Authorization'));
+  if (!callerId) return reply('not_deleted', 'missing or invalid session', 401);
+
+  const body = await request.json().catch(() => null) as
+    { operationId?: unknown; appleAuthorizationCode?: unknown } | null;
+  const operationId = typeof body?.operationId === 'string' && UUID_PATTERN.test(body.operationId)
+    ? body.operationId.toLowerCase()
+    : null;
+  if (!operationId) return reply('not_deleted', 'operationId must be a UUID', 400);
+
+  const url = env('SUPABASE_URL');
+  // VERIFY: projects on the new API keys may expose SUPABASE_SECRET_KEYS instead.
+  const serviceRoleKey = env('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !serviceRoleKey) return reply('not_deleted', 'server not configured', 500);
+  const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+
+  // Idempotency: a stored outcome for this operation wins.
+  const { data: previous, error: previousError } = await admin
+    .from('account_deletion_operations')
+    .select('user_id, outcome, message')
+    .eq('operation_id', operationId)
+    .maybeSingle();
+  if (previousError) return reply('unknown', 'could not read operation state', 503);
+  if (previous) {
+    if (previous.user_id !== callerId) return reply('not_deleted', 'operation belongs to another account', 409);
+    return reply(previous.outcome as Outcome, previous.message ?? undefined);
+  }
+
+  const record = async (outcome: 'deleted' | 'not_deleted', message?: string, status = 200) => {
+    const { error } = await admin.from('account_deletion_operations').upsert(
+      { operation_id: operationId, user_id: callerId, outcome, message: message ?? null },
+      { onConflict: 'operation_id', ignoreDuplicates: true },
+    );
+    // ponytail: a failed record only loses replay; a retry re-derives deleted from the missing user.
+    if (error) console.error('[delete-account] could not record outcome');
+    return reply(outcome, message, status);
+  };
+
+  let deleteAttempted = false;
+  try {
+    const { data: userData, error: userError } = await admin.auth.admin.getUserById(callerId);
+    if (userError || !userData?.user) {
+      // A 404 proves the user is gone (an earlier attempt finished). Anything else proves nothing.
+      // VERIFY: AuthApiError exposes `status` in supabase-js v2.
+      if ((userError as { status?: number } | null)?.status === 404 || (!userError && !userData?.user)) {
+        return await record('deleted');
+      }
+      return reply('unknown', 'could not read account', 503);
+    }
+    const user = userData.user;
+
+    const posthogFailure = await purgePostHogPerson(admin, user.id);
+    if (posthogFailure) return await record('not_deleted', posthogFailure, 502);
+
+    // Best effort. Apple allows deletion when revocation cannot run.
+    const appleStage = await revokeApple(user.identities ?? [], body?.appleAuthorizationCode);
+    if (appleStage) console.error('[delete-account] Apple revocation skipped at', appleStage);
+
+    deleteAttempted = true;
+    const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
+    // An error reply does not prove the delete did not happen, so it is not recorded.
+    if (deleteError) return reply('unknown', 'deletion could not be confirmed', 500);
+    return await record('deleted');
+  } catch {
+    return deleteAttempted
+      ? reply('unknown', 'deletion could not be confirmed', 500)
+      : await record('not_deleted', 'unexpected error', 500);
+  }
+});
+
+/** Reads `sub` from a gateway-verified JWT. Returns null for anything malformed. */
+function jwtSubject(authorization: string | null): string | null {
+  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
+  const claims = decodeJwtPayload(token);
+  const sub = claims?.sub;
+  return typeof sub === 'string' && UUID_PATTERN.test(sub) ? sub.toLowerCase() : null;
+}
+
+// ---------- PostHog ----------
+
+/** Returns null on success or when PostHog is not configured, else a failure message. */
+async function purgePostHogPerson(admin: SupabaseClient, userId: string): Promise<string | null> {
+  const apiKey = env('POSTHOG_PERSONAL_API_KEY');
+  const projectId = env('POSTHOG_PROJECT_ID');
+  if (!apiKey) return null;
+  if (!projectId || !/^\d+$/.test(projectId)) return 'analytics not configured';
+  // Private API host, not the ingestion host: https://us.posthog.com or https://eu.posthog.com.
+  const host = (env('POSTHOG_HOST') ?? 'https://us.posthog.com').replace(/\/+$/, '');
+
+  const { data: mapping, error } = await admin
+    .from('posthog_identity_mappings')
+    .select('distinct_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) return 'could not read analytics mapping';
+  // The app identifies with the Supabase user id; the mapping holds any pre-login distinct id.
+  const distinctIds = [...new Set([userId, mapping?.distinct_id].filter((id): id is string => !!id))];
+
+  try {
+    const response = await fetch(`${host}/api/projects/${projectId}/persons/bulk_delete/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+      body: JSON.stringify({ distinct_ids: distinctIds, delete_events: true, delete_recordings: true }),
+    });
+    if (!response.ok) return 'analytics deletion failed';
+    // VERIFY: bulk_delete reports per-person failures in deletion_errors.
+    const result = await response.json().catch(() => null) as { deletion_errors?: unknown } | null;
+    if (!result || (Array.isArray(result.deletion_errors) && result.deletion_errors.length > 0)) {
+      return 'analytics deletion failed';
+    }
+    return null;
+  } catch {
+    return 'analytics deletion failed';
+  }
+}
+
+// ---------- Sign in with Apple revocation ----------
+// Apple REST API: client_secret is an ES256 JWT (kid header; iss = team id, aud =
+// https://appleid.apple.com, sub = client id). Exchange the one-time authorization code for
+// a refresh token, check it belongs to this user's Apple identity, then revoke it.
+// Native sign-in has no redirect_uri, so none is sent.
+
+const APPLE_ISSUER = 'https://appleid.apple.com';
+
+/** Returns null when revoked or not applicable, else a short log stage (never a token). */
+async function revokeApple(
+  identities: ReadonlyArray<{ provider: string; identity_data?: Record<string, unknown> | null }>,
+  authorizationCode: unknown,
+): Promise<string | null> {
+  const apple = identities.find((identity) => identity.provider === 'apple');
+  if (!apple) return null;
+  if (typeof authorizationCode !== 'string' || !authorizationCode) return 'no_code';
+
+  const teamId = env('APPLE_TEAM_ID');
+  const keyId = env('APPLE_KEY_ID');
+  const privateKey = env('APPLE_PRIVATE_KEY');
+  const clientId = env('APPLE_CLIENT_ID');
+  if (!teamId || !keyId || !privateKey || !clientId) return 'config';
+
+  let clientSecret: string;
+  try {
+    clientSecret = await appleClientSecret({ teamId, keyId, privateKey, clientId });
+  } catch {
+    return 'config';
+  }
+
+  const tokens = await postForm(`${APPLE_ISSUER}/auth/token`, {
+    client_id: clientId, client_secret: clientSecret, code: authorizationCode, grant_type: 'authorization_code',
+  }) as { id_token?: unknown; refresh_token?: unknown } | null;
+  if (typeof tokens?.id_token !== 'string' || typeof tokens.refresh_token !== 'string') return 'exchange';
+
+  // Checked before revoking: the code may belong to a different Apple account.
+  // Reading claims without the signature is safe here: the token came straight from Apple over TLS.
+  const claims = decodeJwtPayload(tokens.id_token);
+  const subject = apple.identity_data?.sub;
+  if (!claims || claims.iss !== APPLE_ISSUER || claims.aud !== clientId
+    || typeof subject !== 'string' || claims.sub !== subject) return 'subject';
+
+  const revoked = await postForm(`${APPLE_ISSUER}/auth/revoke`, {
+    client_id: clientId, client_secret: clientSecret, token: tokens.refresh_token, token_type_hint: 'refresh_token',
+  });
+  return revoked ? null : 'revoke';
+}
+
+/** POSTs a form; resolves to the parsed body (or {}) on 2xx, null otherwise. */
+async function postForm(url: string, params: Record<string, string>): Promise<unknown> {
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(params).toString(),
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    return await response.json().catch(() => ({}));
+  } catch {
+    return null;
+  }
+}
+
+/** WebCrypto returns raw r||s, which is already the JWS ES256 signature form. */
+async function appleClientSecret(c: { teamId: string; keyId: string; privateKey: string; clientId: string }) {
+  // Env vars often hold the .p8 PEM with literal \n sequences.
+  const base64 = c.privateKey.replace(/\\n/g, '\n').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const now = Math.floor(Date.now() / 1000);
+  const input = [
+    b64url(new TextEncoder().encode(JSON.stringify({ alg: 'ES256', kid: c.keyId }))),
+    b64url(new TextEncoder().encode(JSON.stringify({ iss: c.teamId, iat: now, exp: now + 300, aud: APPLE_ISSUER, sub: c.clientId }))),
+  ].join('.');
+  const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(input));
+  return `${input}.${b64url(new Uint8Array(signature))}`;
+}
+
+function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+  const parts = jwt.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(parts[1].length / 4) * 4, '=');
+    const claims: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0))));
+    return typeof claims === 'object' && claims !== null ? claims as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function b64url(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}

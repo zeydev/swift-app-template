@@ -1,0 +1,13 @@
+App/Config.xcconfig
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+supabase/.temp/
+supabase/.branches/
+.env
+*.p8
+App/Info.generated.plist
+*.xcodeproj/
+build.log

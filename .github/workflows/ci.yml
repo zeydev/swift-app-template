@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  packages:
+    name: ${{ matrix.pkg }}
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: [DesignKit, AccountKit, DataKit, BillingKit, TelemetryKit, NotifyKit, UXKit, TimerActivityKit]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: Packages/${{ matrix.pkg }}
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          SCHEME=${{ matrix.pkg }}
+          if xcodebuild -list | grep -q "${{ matrix.pkg }}-Package"; then SCHEME="${{ matrix.pkg }}-Package"; fi
+          if [ -d Tests ]; then ACTION=test; else ACTION=build; fi
+          echo "xcodebuild $ACTION -scheme $SCHEME on $SIM"
+          xcodebuild $ACTION -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$SIM" -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|warning: .*(Sendable|concurrency)|Test Suite|Executed|passed|failed|\*\* (BUILD|TEST)" || true
+          grep -q "\*\* \(BUILD\|TEST\) SUCCEEDED \*\*" build.log
+
+  app:
+    name: App + Widget
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate project
+        run: |
+          brew install xcodegen
+          cp App/Config.example.xcconfig App/Config.xcconfig
+          xcodegen
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build -project AppTemplate.xcodeproj -scheme App -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+
+  backend:
+    name: Supabase
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check edge functions
+        run: for f in supabase/functions/*/index.ts; do deno check "$f"; done
+      - name: pgTAP
+        run: |
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,inbucket
+          supabase test db
