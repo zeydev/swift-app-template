@@ -64,7 +64,9 @@ final class SyncIntegrationTests: XCTestCase {
         throw XCTSkip("Email confirmation is on. Pass SYNC_TEST_SUPABASE_SERVICE_KEY to create a confirmed test user.")
       }
       let admin = SupabaseClient(supabaseURL: url, supabaseKey: serviceKey)
-      _ = try await admin.auth.admin.createUser(email: email, password: login, emailConfirm: true)
+      _ = try await admin.auth.admin.createUser(
+        attributes: AdminUserAttributes(email: email, emailConfirm: true, password: login)
+      )
       _ = try await client.auth.signIn(email: email, password: login)
     }
     guard let session = client.auth.currentSession else {
