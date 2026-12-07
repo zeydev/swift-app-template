@@ -214,7 +214,7 @@ public final class LocalStore: Sendable {
         // A clean row has no local edit to protect, so the server's copy wins even
         // with an older clock. That is how a clock the server clamped gets corrected.
         let localDirty: Int = local.map { $0["dirty"] } ?? 0
-        guard localDirty != 0 || SyncRules.remoteWins(localClock: localClock, remoteClock: r.client_updated_at) else { continue }
+        guard localDirty == 0 || SyncRules.remoteWins(localClock: localClock, remoteClock: r.client_updated_at) else { continue }
         try db.execute(sql: """
           INSERT OR REPLACE INTO records (kind, id, owner_id, payload, client_updated_at, deleted_at, dirty, quarantined)
           VALUES (?, ?, ?, ?, ?, ?, 0, 0)
