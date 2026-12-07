@@ -117,7 +117,7 @@ struct SettingsScreen: View {
             LabeledContent("Permission", value: permissionText)
             switch permission {
             case .notDetermined:
-                Button("Set up reminders") { showPrimer = true }
+                Button("Set up reminders") { sheet = .primer }
             case .denied:
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -162,7 +162,7 @@ struct SettingsScreen: View {
                 let items = try store.fetchAll(Item.self)
                 return try DataExport.writeCSV(header: ["id", "title"], rows: items.map { [$0.id, $0.title] }, name: "items")
             }
-            Button("Send feedback") { showFeedback = true }
+            Button("Send feedback") { sheet = .feedback }
         }
     }
 

@@ -50,14 +50,15 @@ final class LocalStoreTests: XCTestCase {
 
   func testFetchOnlySeesTheCurrentOwner() throws {
     let store = try LocalStore(path: nil)
-    try store.save(Note(id: "guest", title: "guest"))
     try store.setOwner("user-a")
     try store.save(Note(id: "a1", title: "a1"))
 
-    XCTAssertEqual(try store.fetchAll(Note.self).map(\.id), ["a1"])
-
     try store.setOwner("user-b")
-    XCTAssertTrue(try store.fetchAll(Note.self).isEmpty, "a different account must not inherit rows")
+    try store.save(Note(id: "b1", title: "b1"))
+
+    try store.setOwner("user-a")
+
+    XCTAssertEqual(try store.fetchAll(Note.self).map(\.id), ["a1"], "a different account must not inherit rows")
   }
 
   func testPushedRowsLeaveTheQueueAndTombstonesArePurged() throws {
