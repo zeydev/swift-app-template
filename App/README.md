@@ -28,6 +28,6 @@ Release builds also stop at launch if `REVENUECAT_API_KEY` starts with `test_`.
 |---|---|
 | Focus | `TimerActivityKit`, the widget, the lock-screen Pause/Resume/End queue, and the tap replay on foreground |
 | Library | `LocalStore` save, delete and fetch, plus `SyncEngine.scheduleSync` |
-| Profile | `AccountKit` email and Apple sign in, password recovery, sign out, account deletion |
+| Settings | `AccountKit` sign in, password recovery, sign out and deletion; `NotifyKit` permission and scheduling; `UXKit` export, feedback and rating; the analytics consent toggle |
 
-Analytics is configured but never consented, so the demo sends nothing. Call `Telemetry.setConsent(true)` from your own consent screen.
+Analytics starts off. Settings has the toggle, and the choice is replayed into `Telemetry.setConsent` on every launch.
