@@ -2,7 +2,7 @@
 
 A starting point for pure SwiftUI iOS apps: accounts, local-first sync, subscriptions, analytics, notifications, a settings screen, and a Supabase backend. The UI layer is swappable, so each app supplies its own `Theme`.
 
-CI compiles everything on every push and pull request: `App` and the widget through XcodeGen, all 8 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never signs in, schedules a notification, opens the feedback screen or syncs against a real project, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
+CI compiles everything on every push and pull request: `App` and the widget through XcodeGen, all 9 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never signs in, schedules a notification, opens the feedback screen or syncs against a real project, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
 
 ## Layout
 
@@ -17,6 +17,7 @@ CI compiles everything on every push and pull request: `App` and the widget thro
 | `Packages/NotifyKit` | Local notifications with confirmed cancellation |
 | `Packages/UXKit` | Rating prompt, notification primer, data export, feedback screen |
 | `Packages/SharedStore` | App Group snapshot store and `WidgetBridge`, shared by the app and the widget |
+| `Packages/AppConfigKit` | Reads and validates the Info.plist config keys |
 | `Widget/` | Home screen widget: small, medium and lock screen rectangular |
 | `supabase/` | Migrations, edge functions (`delete-account`, `revenuecat-webhook`, `purge-unverified-accounts`), pgTAP tests |
 | `docs/setup/` | Dashboard steps for Supabase, Resend, RevenueCat, PostHog and Apple, plus a launch checklist |

@@ -26,6 +26,7 @@ packages:
   NotifyKit: { path: Packages/NotifyKit }
   UXKit: { path: Packages/UXKit }
   SharedStore: { path: Packages/SharedStore }
+  AppConfigKit: { path: Packages/AppConfigKit }
 targets:
   App:
     type: application
@@ -61,6 +62,7 @@ targets:
       - package: NotifyKit
       - package: UXKit
       - package: SharedStore
+      - package: AppConfigKit
       - target: WidgetExtension
 
   WidgetExtension:

@@ -1,5 +1,5 @@
 -- PostHog identity mapping: lets delete-account find the analytics person to purge.
-create table public.posthog_identity_mappings (
+create table if not exists public.posthog_identity_mappings (
   user_id uuid primary key references auth.users (id) on delete cascade,
   distinct_id text not null check (char_length(distinct_id) between 1 and 200)
 );
@@ -11,9 +11,11 @@ grant insert (user_id, distinct_id), update (user_id, distinct_id)
   on table public.posthog_identity_mappings to authenticated;
 grant select on table public.posthog_identity_mappings to service_role;
 
+drop policy if exists "owners can register their analytics id" on public.posthog_identity_mappings;
 create policy "owners can register their analytics id" on public.posthog_identity_mappings
   for insert to authenticated
   with check ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false);
+drop policy if exists "owners can update their analytics id" on public.posthog_identity_mappings;
 create policy "owners can update their analytics id" on public.posthog_identity_mappings
   for update to authenticated
   using ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false)
@@ -21,7 +23,7 @@ create policy "owners can update their analytics id" on public.posthog_identity_
 
 -- Feedback: insert-only for the signed-in owner. The check holds even when a
 -- client skips the app's validator.
-create table public.feedback (
+create table if not exists public.feedback (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   body text not null check (length(trim(body)) > 0 and char_length(body) <= 5000),
@@ -32,6 +34,7 @@ alter table public.feedback enable row level security;
 revoke all on table public.feedback from public, anon, authenticated;
 grant insert (user_id, body) on table public.feedback to authenticated;
 
+drop policy if exists "owners can submit feedback" on public.feedback;
 create policy "owners can submit feedback" on public.feedback
   for insert to authenticated
   with check ((select auth.uid()) = user_id and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false);
@@ -39,7 +42,7 @@ create policy "owners can submit feedback" on public.feedback
 -- Idempotency record for delete-account. No foreign key: the row must outlive the
 -- user. Only confirmed outcomes are stored; unknown is re-derived on retry.
 -- Only the service role touches it.
-create table public.account_deletion_operations (
+create table if not exists public.account_deletion_operations (
   operation_id uuid primary key,
   user_id uuid not null,
   outcome text not null check (outcome in ('deleted', 'not_deleted')),

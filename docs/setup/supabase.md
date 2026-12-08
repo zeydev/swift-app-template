@@ -67,6 +67,7 @@ Set these with `supabase secrets set NAME=value` (or Edge Functions, then Secret
 | `APPLE_KEY_ID` | delete-account | `apple.md` step 3. |
 | `APPLE_PRIVATE_KEY` | delete-account | Contents of the `.p8` file, including the BEGIN and END lines. |
 | `APPLE_CLIENT_ID` | delete-account | Your bundle ID. |
+| `DELETION_BUCKETS` | delete-account | Optional. Comma-separated storage buckets to empty under `<userId>/` when an account is deleted. Unset means the app has no storage. |
 | `REVENUECAT_SECRET_API_KEY` | revenuecat-webhook | RevenueCat secret API key (v1, starts with `sk_`). The webhook re-reads the subscriber with it so the latest state always wins. |
 | `CRON_SECRET` | purge-unverified-accounts | A long random string you make. Sent by the pg_cron job in a header (see `supabase/README.md`). |
 | `PURGE_AFTER_DAYS` | purge-unverified-accounts | Optional. Days before an unconfirmed account is deleted. Default 7. |
@@ -85,9 +86,25 @@ select jobname, schedule, active from cron.job;
 
 3. If it is missing, run the `cron.schedule(...)` call from that migration in the SQL editor.
 
+## 8. Storage (optional)
+
+The template ships no bucket, so nothing has to be configured. When you add one:
+
+1. Create a private bucket. Public buckets are permanent public URLs, not signed links.
+2. Store every object under the account id, `"<userId>/<file>"`. Account deletion removes storage objects under that prefix.
+3. Set `DELETION_BUCKETS` to the bucket names, comma separated, so `delete-account` empties the prefix after the auth user is deleted. Without it, files outlive the account while the function still reports `deleted`.
+4. Add a policy on `storage.objects` that pins the first path segment to the caller:
+
+```sql
+create policy "owners read their files" on storage.objects for select to authenticated
+  using (bucket_id = 'your-bucket' and (storage.foldername(name))[1] = (select auth.uid())::text);
+```
+
+Add matching insert/update/delete policies. The service role bypasses them, which is how `delete-account` purges.
+
 ## Verify
 
 1. In the SQL editor, run `select tablename, rowsecurity from pg_tables where schemaname = 'public';`. Every table shows `rowsecurity = true`.
 2. Run the app in the simulator, sign up with a real email, tap the confirmation link, and check the app opens signed in.
 3. Under Authentication, then Users, the new user is listed.
-4. Under Edge Functions, both functions show as deployed.
+4. Under Edge Functions, every function you deployed shows as deployed.

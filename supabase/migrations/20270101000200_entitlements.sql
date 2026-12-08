@@ -6,10 +6,10 @@
 -- fetches the subscriber's current state from RevenueCat, then writes only if
 -- its reservation is newer than the stored one. A later fetch always wins.
 
-create sequence public.revenuecat_snapshot_order_seq
+create sequence if not exists public.revenuecat_snapshot_order_seq
   as bigint minvalue 1 maxvalue 9007199254740991 start with 1 increment by 1 cache 1 no cycle;
 
-create table public.user_entitlements (
+create table if not exists public.user_entitlements (
   user_id uuid not null references auth.users (id) on delete cascade,
   entitlement_id text not null check (entitlement_id = 'premium'),
   is_active boolean not null,
@@ -26,6 +26,7 @@ revoke all on table public.user_entitlements from public, anon, authenticated, s
 grant select on table public.user_entitlements to authenticated;
 grant select, insert, update on table public.user_entitlements to service_role;
 
+drop policy if exists "owners can read their own entitlements" on public.user_entitlements;
 create policy "owners can read their own entitlements" on public.user_entitlements
   for select to authenticated
   using (
@@ -34,7 +35,7 @@ create policy "owners can read their own entitlements" on public.user_entitlemen
   );
 
 -- expires_at is authoritative even if RevenueCat's EXPIRATION webhook is late.
-create view public.user_entitlements_active
+create or replace view public.user_entitlements_active
 with (security_invoker = true)
 as
 select
@@ -51,7 +52,7 @@ grant select on table public.user_entitlements_active to authenticated, service_
 revoke all on sequence public.revenuecat_snapshot_order_seq from public, anon, authenticated, service_role;
 grant usage on sequence public.revenuecat_snapshot_order_seq to service_role;
 
-create function public.reserve_revenuecat_snapshot_order()
+create or replace function public.reserve_revenuecat_snapshot_order()
 returns bigint language sql security invoker set search_path = '' as $$
   select pg_catalog.nextval('public.revenuecat_snapshot_order_seq'::regclass);
 $$;
@@ -59,7 +60,7 @@ $$;
 revoke all on function public.reserve_revenuecat_snapshot_order() from public, anon, authenticated, service_role;
 grant execute on function public.reserve_revenuecat_snapshot_order() to service_role;
 
-create function public.record_revenuecat_entitlement_snapshot(
+create or replace function public.record_revenuecat_entitlement_snapshot(
   p_user_id uuid,
   p_is_active boolean,
   p_expires_at timestamptz,

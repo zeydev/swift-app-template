@@ -22,6 +22,7 @@ Every builder reads this file first. It fixes the names and interfaces that pack
 | `NotifyKit` | Local notification helper | none |
 | `UXKit` | Rating prompt, notification primer, data export, feedback screen | DesignKit, NotifyKit |
 | `SharedStore` | App Group snapshot store and `WidgetBridge` for the widget | none |
+| `AppConfigKit` | Reads and validates the Info.plist config keys | none |
 
 The app target lives in `App/` (Swift files plus `Config.example.xcconfig`). The widget extension lives in `Widget/` and links only `SharedStore`. Backend lives in `supabase/`. Setup docs for online services live in `docs/setup/`.
 

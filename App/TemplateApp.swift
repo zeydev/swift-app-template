@@ -1,4 +1,5 @@
 import AccountKit
+import AppConfigKit
 import BillingKit
 import DataKit
 import DesignKit
@@ -7,57 +8,6 @@ import SharedStore
 import SwiftUI
 import TelemetryKit
 import UXKit
-
-/// Reads the contract keys that Info.plist fills in from Config.xcconfig.
-struct AppConfig {
-    let supabaseURL: URL
-    let supabaseAnonKey: String
-    let revenueCatAPIKey: String
-    let postHogAPIKey: String
-    let postHogHost: String
-    let urlScheme: String
-    let appGroupID: String
-
-    static func load(from bundle: Bundle = .main) -> AppConfig {
-        func raw(_ key: String) -> String {
-            (bundle.object(forInfoDictionaryKey: key) as? String) ?? ""
-        }
-        func required(_ key: String) -> String {
-            let v = raw(key)
-            guard !v.isEmpty, !v.contains("$("), !v.contains("your-") else {
-                fatalError("Info.plist key \(key) is missing or still the example value. Fill in App/Config.xcconfig.")
-            }
-            return v
-        }
-        // Empty analytics or billing keys mean "off", matching what the packages do.
-        func optional(_ key: String) -> String {
-            let v = raw(key)
-            return v.contains("$(") || v.contains("your-") ? "" : v
-        }
-
-        let supaURL = required("SUPABASE_URL")
-        guard let url = URL(string: supaURL), url.scheme == "https", url.host?.contains(".") == true else {
-            fatalError("SUPABASE_URL is not a real https URL: \(supaURL)")
-        }
-        let revenueCatKey = optional("REVENUECAT_API_KEY")
-        #if !DEBUG
-        precondition(!revenueCatKey.hasPrefix("test_"), "Release builds must not use a RevenueCat test key.")
-        #endif
-        let appGroup = required("AppGroupID")
-        guard appGroup.hasPrefix("group."), appGroup.dropFirst(6).contains(".") else {
-            fatalError("AppGroupID must look like group.com.example.app, not \(appGroup).")
-        }
-        return AppConfig(
-            supabaseURL: url,
-            supabaseAnonKey: required("SUPABASE_ANON_KEY"),
-            revenueCatAPIKey: revenueCatKey,
-            postHogAPIKey: optional("POSTHOG_API_KEY"),
-            postHogHost: optional("POSTHOG_HOST"),
-            urlScheme: required("APP_URL_SCHEME"),
-            appGroupID: appGroup
-        )
-    }
-}
 
 @main
 struct TemplateApp: App {
@@ -70,7 +20,12 @@ struct TemplateApp: App {
     @State private var tab = 0
 
     init() {
-        let config = AppConfig.load()
+        let config: AppConfig
+        do {
+            config = try AppConfig.load()
+        } catch {
+            fatalError("App configuration: \(error.localizedDescription)")
+        }
         let account = AccountService(config: AccountConfig(
             supabaseURL: config.supabaseURL, anonKey: config.supabaseAnonKey, urlScheme: config.urlScheme
         ))

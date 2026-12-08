@@ -37,6 +37,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 
 ### Notifications, telemetry and billing
 - `Notify` installs a foreground delegate, maps provisional permission, validates hour and minute, refuses to schedule while denied, and `cancelAll` verifies through `cancel`.
+- `cancel` compares a per-request generation token before removing, so a reminder re-scheduled under the same id is not torn down by an older cancellation. iOS has no predicate remove, so the residual window is the gap between the second read and the remove call.
 - `Telemetry.configure` applies the app's stored consent, `setConsent` works before or after `configure`, and `identify` is gated by consent.
 - `Telemetry.capture(error:)` reports non-fatals through PostHog, behind the same consent gate.
 - `purchase()` maps Ask to Buy and SCA to `.pending` instead of a generic failure.
@@ -72,6 +73,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - The app publishes on launch, after an edit and on foreground, so a pull that arrives while the app was away still reaches the widget.
 - The widget's deep link opens the Library tab before auth links reach AccountKit.
 - `AppConfig` rejects an App Group id that does not start with `group.`, so a misconfigured widget fails at launch in debug instead of showing an empty state forever.
+- The config rules moved to `AppConfigKit`, with ten tests: missing keys, placeholders, URL shape, App Group shape, optional-off values, and the release test-key rule. The app turns a load failure into one readable message at launch.
 
 ### Widget
 - Six `SharedStore` tests cover the round trip, newest-write-wins, a corrupt file, `clear`, a missing group and every `TimelinePlan` branch.
@@ -87,7 +89,9 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - `delete-account` accepts a replay only when the requested operation id is recorded for that same account.
 - `purge-unverified-accounts` follows the newest-first listing until it reaches users inside the window, instead of stopping at 10,000 accounts.
 - `account_deletion_operations` has a retention path: a delete grant, an index on `created_at`, and a prune step controlled by `DELETION_LOG_RETENTION_DAYS`.
-- The copyable `items` migration is safe to re-apply.
+- The copyable `items` migration is safe to re-apply, and so are the base migrations: tables, sequences, policies, views, functions and triggers use `if not exists`, `drop ... if exists` or `create or replace`.
+- `delete-account` removes storage objects under `<userId>/` in the buckets named by `DELETION_BUCKETS`, after the auth user is deleted and without changing the reported outcome. `docs/setup/supabase.md` covers the path convention and the bucket policy.
+- The deletion replay path rejects an expired token. The gateway still verifies the signature, and the code comment now states that instead of implying an unverified token is trusted.
 
 ### Tooling
 - `tools/rename.py` rewrites the product name, bundle ids, URL scheme and display name, plus any App Group derived from the bundle id, refuses a dirty tree, and verifies no template value survives.
@@ -95,12 +99,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 
 ## Open findings
 
-### Fixable without a device
-1. **Storage objects do not cascade from `auth.users`.** The moment a bucket is added, deletion leaves files behind while still reporting `deleted`. Add a bucket delete plus storage policies, or document the gap.
-2. **The App target has no unit tests.** The clean fix is a small `AppConfig` package, not a hosted test target on a generated project.
-3. **The ordered base migrations are one-shot.** The copyable `items` migration is re-appliable; the four base files are not, which avoids churn in SQL that has already been verified against a fresh database.
-4. **`Notify.cancel` can delete a newer reminder** scheduled with the same id between the removal and the re-read. iOS removes by identifier with no predicate, so a token narrows the window without closing it.
-5. **`delete-account` still accepts a decoded, unverified token for a replay**, now bound to the exact operation id belonging to that account. That path cannot delete anything; a JWKS check would remove the exception entirely.
+Everything left needs a Mac, a signed build, or real service keys.
 
 ### Needs a Mac or a device
 - RevenueCat purchase, restore and Ask to Buy with real keys.

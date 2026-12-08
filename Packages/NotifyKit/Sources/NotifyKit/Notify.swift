@@ -34,6 +34,7 @@ public final class NotifyDelegate: NSObject, UNUserNotificationCenterDelegate, @
 
 public enum Notify {
     private static var center: UNUserNotificationCenter { .current() }
+    private static let tokenKey = "NotifyGeneration"
 
     /// The center holds its delegate weakly, so the strong reference lives here.
     private static let delegate = NotifyDelegate()
@@ -73,6 +74,9 @@ public enum Notify {
         content.title = title
         content.body = body
         content.sound = .default
+        // A generation token lets a later cancel tell this request apart from one
+        // scheduled under the same identifier after it.
+        content.userInfo = [Self.tokenKey: UUID().uuidString]
         let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: repeats)
         try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
@@ -93,19 +97,40 @@ public enum Notify {
 
     /// Cancels and confirms by re-reading the pending list. iOS returns from
     /// `removePendingNotificationRequests` before removal finishes, so a caller
-    /// must not assume success. Returns true only when none of the ids remain
-    /// pending after a few short re-checks.
+    /// must not assume success. Returns true only when the requests this call owned
+    /// are gone after a few short re-checks.
+    ///
+    /// iOS removes by identifier with no predicate, so a request scheduled between
+    /// this call's first read and the remove can still be caught. The generation
+    /// token written by `schedule` narrows that window to the gap between the
+    /// second read and the remove, instead of the whole call.
     @discardableResult
     public static func cancel(ids: [String]) async -> Bool {
         guard !ids.isEmpty else { return true }
-        center.removePendingNotificationRequests(withIdentifiers: ids)
         let targets = Set(ids)
+        let before = await tokens(for: targets)
+        let current = await tokens(for: targets)
+        let owned = Set(current.compactMap { id, token in before[id] == token ? id : nil })
+        guard !owned.isEmpty else { return true }
+        center.removePendingNotificationRequests(withIdentifiers: Array(owned))
         // Fixed short backoff: keep the API simple until a device shows longer is needed.
         for delayMs in [0, 50, 150, 400] {
             if delayMs > 0 { try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000) }
-            if (await pendingIds()).isDisjoint(with: targets) { return true }
+            if (await pendingIds()).isDisjoint(with: owned) { return true }
         }
         return false
+    }
+
+    /// Identifier to generation token for the pending requests in `ids`. A request
+    /// scheduled before tokens existed has an empty token, which compares equal to
+    /// itself, so an older app's notifications can still be cancelled.
+    private static func tokens(for ids: Set<String>) async -> [String: String] {
+        var result: [String: String] = [:]
+        let pending = await center.pendingNotificationRequests()
+        for request in pending where ids.contains(request.identifier) {
+            result[request.identifier] = request.content.userInfo[tokenKey] as? String ?? ""
+        }
+        return result
     }
 
     /// Cancels every pending request and confirms through the same path as `cancel`.

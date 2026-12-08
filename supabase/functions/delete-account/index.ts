@@ -10,11 +10,14 @@
 //               with the same operationId, which re-derives the outcome from whether the user exists.
 //
 // Order: PostHog person purge (if configured), Apple token revocation (best effort, never
-// blocks), then auth.admin.deleteUser. All app tables cascade from auth.users.
+// blocks), then auth.admin.deleteUser, then storage under <userId>/ in the buckets named by
+// DELETION_BUCKETS (best effort, after the account is gone). All app tables cascade from
+// auth.users.
 //
-// The gateway verifies the JWT (verify_jwt = true in config.toml), so its `sub` claim is
-// trusted. We read it from the token instead of calling auth.getUser(), because a retry after
-// a successful delete still carries a valid JWT for a user that no longer exists.
+// The gateway verifies the JWT (verify_jwt = true in config.toml). getUser() is still the
+// first check because it also proves the account exists. A retry after a successful delete
+// fails getUser, so the replay path decodes the same gateway-verified token and requires a
+// fresh `exp` plus an operation id already recorded for that account.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { json, UUID_PATTERN } from '../_shared/http.ts';
@@ -95,6 +98,10 @@ Deno.serve(async (request) => {
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
     // An error reply does not prove the delete did not happen, so it is not recorded.
     if (deleteError) return reply('unknown', 'deletion could not be confirmed', 500);
+    // The account is gone, so files left in storage would outlive it. Best effort:
+    // deletion is already complete and must not be reported as failed.
+    const storageFailure = await purgeStorage(admin, user.id);
+    if (storageFailure) console.error('[delete-account] storage purge skipped:', storageFailure);
     return await record('deleted');
   } catch {
     return deleteAttempted
@@ -103,15 +110,16 @@ Deno.serve(async (request) => {
   }
 });
 
-/** Reads `sub` from a gateway-verified JWT. Returns null for anything malformed. */
 /**
  * Resolves the caller from the bearer token against this project.
  *
- * `getUser` validates the token itself. The decoded-payload fallback exists only
- * for a retry after the account is already deleted, when `getUser` can no longer
- * resolve it: the sub is accepted only when the requested operation id is already
- * recorded for that same account, and that path returns a stored outcome without
- * changing anything. Never move a destructive step onto the fallback path.
+ * The gateway verifies the signature (verify_jwt = true). `getUser` is still the
+ * first check because it also proves the account exists. The decoded-payload
+ * fallback exists only for a retry after the account is already deleted, when
+ * `getUser` can no longer resolve it: the token must not be expired, and the sub
+ * is accepted only when the requested operation id is already recorded for that
+ * account. That path returns a stored outcome without changing anything. Never
+ * move a destructive step onto the fallback path.
  */
 async function authenticatedCaller(
   admin: SupabaseClient, authorization: string | null, operationId: string | null,
@@ -120,8 +128,13 @@ async function authenticatedCaller(
   if (!token) return null;
   const { data, error } = await admin.auth.getUser(token);
   if (!error && data?.user?.id) return data.user.id.toLowerCase();
-  const sub = decodeJwtPayload(token)?.sub;
+  const payload = decodeJwtPayload(token);
+  const sub = payload?.sub;
   if (typeof sub !== 'string' || !UUID_PATTERN.test(sub) || !operationId) return null;
+  // The gateway checked the signature. This rejects a replayed expired token, which
+  // getUser would have rejected if the account still existed.
+  const exp = payload?.exp;
+  if (typeof exp !== 'number' || exp * 1000 <= Date.now()) return null;
   const { data: prior } = await admin
     .from('account_deletion_operations')
     .select('user_id')
@@ -163,6 +176,66 @@ async function purgePostHogPerson(userId: string): Promise<string | null> {
   } catch {
     return 'analytics deletion failed';
   }
+}
+
+// ---------- Storage ----------
+// Storage objects have no foreign key to auth.users, so deleting the account does
+// not remove them. DELETION_BUCKETS lists the buckets to purge, and every object
+// must live under "<userId>/". Unset means the app has no storage, which is the
+// template default.
+
+/** Returns null on success or when no bucket is configured, else a failure message. */
+async function purgeStorage(admin: SupabaseClient, userId: string): Promise<string | null> {
+  const buckets = (env('DELETION_BUCKETS') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  for (const bucket of buckets) {
+    const failure = await purgeBucket(admin, bucket, userId.toLowerCase());
+    if (failure) return `${bucket}: ${failure}`;
+  }
+  return null;
+}
+
+async function purgeBucket(
+  admin: SupabaseClient, bucket: string, prefix: string,
+): Promise<string | null> {
+  try {
+    // Remove in passes: a large account can exceed one list page, and removing
+    // objects is not transactional.
+    for (let pass = 0; pass < 20; pass += 1) {
+      const paths = await storagePaths(admin, bucket, prefix);
+      if (paths.length === 0) return null;
+      const { error } = await admin.storage.from(bucket).remove(paths);
+      if (error) return 'remove failed';
+    }
+    return 'too many objects';
+  } catch {
+    return 'list failed';
+  }
+}
+
+/** Every object path under `prefix`. Supabase lists a folder as an entry with a null id. */
+async function storagePaths(
+  admin: SupabaseClient, bucket: string, prefix: string,
+): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (path: string, depth: number): Promise<void> => {
+    if (depth > 8) return;
+    for (let offset = 0; offset < 10_000; offset += 100) {
+      const { data, error } = await admin.storage.from(bucket).list(path, { limit: 100, offset });
+      if (error) throw new Error(error.message);
+      if (!data || data.length === 0) return;
+      for (const entry of data) {
+        const full = path ? `${path}/${entry.name}` : entry.name;
+        if (entry.id) found.push(full);
+        else await walk(full, depth + 1);
+      }
+      if (data.length < 100) return;
+    }
+  };
+  await walk(prefix, 0);
+  return found;
 }
 
 // ---------- Sign in with Apple revocation ----------
