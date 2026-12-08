@@ -54,8 +54,16 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild build -project AppTemplate.xcodeproj -scheme App -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|\*\* BUILD" || true
+          xcodebuild build -project AppTemplate.xcodeproj -scheme App -destination "generic/platform=iOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+      - name: Check the widget is embedded
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/App.app
+          test -d "$APP"
+          ls "$APP/PlugIns"
+          test -d "$APP/PlugIns/WidgetExtension.appex"
+          plutil -extract NSExtension.NSExtensionPointIdentifier raw \
+            "$APP/PlugIns/WidgetExtension.appex/Info.plist" | grep -q '^com.apple.widgetkit-extension$'
       - name: Upload build log
         if: failure()
         uses: actions/upload-artifact@v7
