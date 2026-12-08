@@ -11,3 +11,4 @@ supabase/.branches/
 App/Info.generated.plist
 *.xcodeproj/
 build.log
+Widget/Info.generated.plist

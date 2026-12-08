@@ -21,8 +21,9 @@ Every builder reads this file first. It fixes the names and interfaces that pack
 | `TelemetryKit` | PostHog wrapper, consent + allowlist | posthog-ios |
 | `NotifyKit` | Local notification helper | none |
 | `UXKit` | Rating prompt, notification primer, data export, feedback screen | DesignKit, NotifyKit |
+| `SharedStore` | App Group snapshot store and `WidgetBridge` for the widget | none |
 
-The app target lives in `App/` (Swift files plus `Config.example.xcconfig`). Backend lives in `supabase/`. Setup docs for online services live in `docs/setup/`.
+The app target lives in `App/` (Swift files plus `Config.example.xcconfig`). The widget extension lives in `Widget/` and links only `SharedStore`. Backend lives in `supabase/`. Setup docs for online services live in `docs/setup/`.
 
 ## Config keys
 
@@ -32,6 +33,7 @@ Read from Info.plist, which the app fills from `Config.xcconfig` (git-ignored; `
 - `REVENUECAT_API_KEY` (release builds must refuse keys starting with `test_`)
 - `POSTHOG_API_KEY`, `POSTHOG_HOST`
 - `APP_URL_SCHEME` (deep links, e.g. `myapp`); auth callback `<scheme>://auth/callback`, password reset `<scheme>://reset-password`
+- `AppGroupID` (the shared container, e.g. `group.com.you.myapp`) in both the app and widget bundles
 
 ## Shared interfaces
 

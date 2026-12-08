@@ -9,10 +9,12 @@ At https://developer.apple.com/account: Certificates, Identifiers and Profiles, 
 1. Register an App ID with your bundle ID (for example `com.example.myapp`).
 2. Turn on:
    - Sign in with Apple (required if you offer any third-party or email sign-in alongside it; the template offers it)
+   - App Groups (required for the widget; create `group.<bundle id>` and tick it)
    - Push Notifications (only if you add remote push; local notifications from NotifyKit do not need it)
    - Associated Domains (optional, for Universal Links in auth emails)
    - In-App Purchase is on by default
-3. In Xcode, Signing and Capabilities, add the same capabilities to the app target.
+3. Register the widget's App ID, your bundle ID plus `.widget`, and tick the same App Group on it.
+4. In Xcode, Signing and Capabilities, add the same capabilities to both targets.
 
 ## 2. URL scheme
 

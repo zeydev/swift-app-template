@@ -2,7 +2,7 @@
 
 A starting point for pure SwiftUI iOS apps: accounts, local-first sync, subscriptions, analytics, notifications, a settings screen, and a Supabase backend. The UI layer is swappable, so each app supplies its own `Theme`.
 
-CI compiles everything on every push and pull request: `App` through XcodeGen, all 7 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never signs in, schedules a notification, opens the feedback screen or syncs against a real project, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
+CI compiles everything on every push and pull request: `App` and the widget through XcodeGen, all 8 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never signs in, schedules a notification, opens the feedback screen or syncs against a real project, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
 
 ## Layout
 
@@ -16,11 +16,13 @@ CI compiles everything on every push and pull request: `App` through XcodeGen, a
 | `Packages/TelemetryKit` | PostHog wrapper; off until consent, events only through your own enum |
 | `Packages/NotifyKit` | Local notifications with confirmed cancellation |
 | `Packages/UXKit` | Rating prompt, notification primer, data export, feedback screen |
+| `Packages/SharedStore` | App Group snapshot store and `WidgetBridge`, shared by the app and the widget |
+| `Widget/` | Home screen widget: small, medium and lock screen rectangular |
 | `supabase/` | Migrations, edge functions (`delete-account`, `revenuecat-webhook`, `purge-unverified-accounts`), pgTAP tests |
 | `docs/setup/` | Dashboard steps for Supabase, Resend, RevenueCat, PostHog and Apple, plus a launch checklist |
 | `docs/launch/` | Release checklist, App Store Connect answer templates, export compliance, privacy label answers |
 | `docs/legal/` | Privacy policy and terms templates, data flow inventory, subprocessors, publish script (templates, not legal advice) |
-| `docs/patterns/` | Onboarding, paywall and Live Activity patterns, including a removed sample you can restore |
+| `docs/patterns/` | Onboarding, paywall, widget and Live Activity patterns, including a removed sample you can restore |
 | `docs/LESSONS.md`, `docs/SECURITY.md` | Lessons learned building the template; pre-launch security checklist and audit prompt |
 | `docs/REVIEW.md` | What the code reviews found, what was fixed, and what is still open |
 | `docs/workflow/`, `.github/`, `.claude/agents/`, `CLAUDE.md` | Agent workflow, PR template, SwiftUI reviewer and test-writer agents |
@@ -35,7 +37,7 @@ CI compiles everything on every push and pull request: `App` through XcodeGen, a
 4. Replace `DefaultTheme` with your own `Theme`, the logo in `LaunchIntro`, and the demo screens.
 5. Fill the `{{PLACEHOLDERS}}` in `docs/legal/` and `docs/launch/`, then publish the policies.
 6. For each type you sync, add a `SyncRecord` struct and copy `supabase/migrations/20270101000100_items_sync.sql` with the table renamed.
-7. Add an App Group only when a widget or extension needs to share data with the app. `App/App.entitlements` says where.
+7. Enable the App Group `group.<your bundle id>` on both App IDs in the developer portal. `tools/rename.py` rewrites the id in the entitlements and both Info.plist files. See `docs/patterns/widget.md`.
 
 ## What not to change without reason
 
@@ -47,3 +49,4 @@ These rules come from bugs found while building the template, so keep them:
 - Account deletion returns `deleted`, `not_deleted` or `unknown`. The app never guesses, and it keeps local data on `unknown`.
 - Premium comes only from the RevenueCat entitlement, never from a stored flag.
 - After cancelling a notification, NotifyKit re-reads the pending list to confirm it is gone.
+- A widget reads only the App Group snapshot. It cannot see the app's database, network or state, so the app must publish after every change.

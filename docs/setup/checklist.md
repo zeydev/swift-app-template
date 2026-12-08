@@ -5,7 +5,7 @@ Do these in order. Each step links to the detailed guide.
 ## Accounts and identifiers
 
 1. [ ] Apple Developer account active, Paid Applications agreement signed. ([apple.md](apple.md), [revenuecat.md](revenuecat.md) step 1)
-2. [ ] App ID registered with Sign in with Apple. URL scheme added in Xcode. ([apple.md](apple.md) steps 1 and 2)
+2. [ ] App ID registered with Sign in with Apple, and the App Group enabled on both the app and widget App IDs. URL scheme added in Xcode. ([apple.md](apple.md) steps 1 and 2)
 3. [ ] App record created in App Store Connect with the same bundle ID.
 
 ## Backend

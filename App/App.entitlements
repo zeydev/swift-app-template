@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Capabilities live here. The template needs none.
-
-  Add an App Group when a widget or extension shares data with the app:
-    <key>com.apple.security.application-groups</key>
-    <array><string>group.<your bundle id></string></array>
-  Then enable the group on every App ID in the developer portal, and point the
-  widget's own entitlements file at the same value.
+  The App Group is shared with Widget/WidgetExtension.entitlements. The widget
+  reads the snapshot from this container. Change the id here, in the widget's
+  entitlements file, and in the AppGroupID key in project.yml together, then
+  enable the group on both App IDs in the developer portal.
 -->
 <plist version="1.0">
-<dict/>
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.example.apptemplate</string>
+  </array>
+</dict>
 </plist>

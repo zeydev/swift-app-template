@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Privacy manifest for the widget extension.
+
+  It reads a JSON file from the App Group container. File reads are not a
+  required-reason API, so no accessed-API entries are needed.
+  If you switch SharedStore to UserDefaults(suiteName:), add
+  NSPrivacyAccessedAPICategoryUserDefaults with reason 1C8F.1 (app group access).
+
+  The widget collects nothing itself: everything it shows was collected by the
+  app, which declares it in App/PrivacyInfo.xcprivacy.
+-->
+<plist version="1.0">
+<dict>
+  <key>NSPrivacyTracking</key>
+  <false/>
+  <key>NSPrivacyTrackingDomains</key>
+  <array/>
+  <key>NSPrivacyAccessedAPITypes</key>
+  <array/>
+  <key>NSPrivacyCollectedDataTypes</key>
+  <array/>
+</dict>
+</plist>

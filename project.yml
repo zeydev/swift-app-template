@@ -25,6 +25,7 @@ packages:
   TelemetryKit: { path: Packages/TelemetryKit }
   NotifyKit: { path: Packages/NotifyKit }
   UXKit: { path: Packages/UXKit }
+  SharedStore: { path: Packages/SharedStore }
 targets:
   App:
     type: application
@@ -45,6 +46,7 @@ targets:
         POSTHOG_API_KEY: $(POSTHOG_API_KEY)
         POSTHOG_HOST: $(POSTHOG_HOST)
         APP_URL_SCHEME: $(APP_URL_SCHEME)
+        AppGroupID: group.com.example.apptemplate
         CFBundleURLTypes:
           - CFBundleURLSchemes: [$(APP_URL_SCHEME)]
     settings:
@@ -58,4 +60,29 @@ targets:
       - package: TelemetryKit
       - package: NotifyKit
       - package: UXKit
+      - package: SharedStore
+      - target: WidgetExtension
+
+  WidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+        excludes: ["*.md", "*.plist", "*.entitlements"]
+    entitlements:
+      path: Widget/WidgetExtension.entitlements
+    info:
+      path: Widget/Info.generated.plist
+      properties:
+        CFBundleDisplayName: Widget
+        CFBundlePackageType: XPC!
+        AppGroupID: group.com.example.apptemplate
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.apptemplate.widget
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - package: SharedStore
 

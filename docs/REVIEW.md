@@ -1,6 +1,6 @@
 # Review pass
 
-Six code reviews went over the template: the app target, AccountKit, BillingKit plus TelemetryKit plus NotifyKit, DataKit, UXKit plus DesignKit, and the Supabase backend. A seventh pass compared it against published SwiftUI templates.
+Six code reviews went over the template: the app and widget, AccountKit, BillingKit plus TelemetryKit plus NotifyKit, DataKit, UXKit plus DesignKit, and the Supabase backend. A seventh pass compared it against published SwiftUI templates.
 
 CI proves the code compiles and the unit tests pass. It does not prove behaviour on a device. Items under "Open findings" are not fixed.
 
@@ -68,6 +68,14 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - `AppConfig` accepts empty analytics and billing keys, rejects placeholder values, and validates `SUPABASE_URL`.
 - A corrupt database is moved aside once instead of crashing on every launch.
 - Owner changes run in one ordered task with a last-writer-wins guard.
+- The widget reads a snapshot from the App Group, renders a placeholder until the app publishes, and never throws on a corrupt file.
+- The app publishes on launch, after an edit and on foreground, so a pull that arrives while the app was away still reaches the widget.
+- The widget's deep link opens the Library tab before auth links reach AccountKit.
+- `AppConfig` rejects an App Group id that does not start with `group.`, so a misconfigured widget fails at launch in debug instead of showing an empty state forever.
+
+### Widget
+- Six `SharedStore` tests cover the round trip, newest-write-wins, a corrupt file, `clear`, a missing group and every `TimelinePlan` branch.
+- The widget builds in CI with the app, so the `WidgetExtension` target and the extension embedding are checked on every run.
 
 ### Backend
 - `delete-account` no longer reads `posthog_identity_mappings`. Migration `20270101000500` revokes client writes on it.
@@ -99,6 +107,9 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - PostHog delivery and opt-out behaviour.
 - Sign in with Apple on a real Apple ID, including the nonce round trip.
 - The first real run of the sync integration test.
+- The App Group actually crossing processes from the app to the widget.
+- The widget gallery, the accent tint, and `.containerBackground` in dark mode and vibrant rendering.
+- Whether a reload published while the app is backgrounded reaches an installed widget.
 
 ## Patterns worth copying from other projects
 
@@ -123,4 +134,4 @@ Ranked by cost to a new production app:
 5. Onboarding, What's New and a developer menu as screens rather than docs.
 6. Feature flags for a remote kill switch.
 7. A TestFlight upload path.
-8. A home screen widget sample. The template has none: the removed sample was a Live Activity, which is a different target shape and a different refresh model.
+8. Configurable widgets with App Intents, so a user can pick what a widget shows without a new app release.

@@ -3,6 +3,7 @@ import BillingKit
 import DataKit
 import DesignKit
 import NotifyKit
+import SharedStore
 import SwiftUI
 import TelemetryKit
 import UXKit
@@ -15,6 +16,7 @@ struct AppConfig {
     let postHogAPIKey: String
     let postHogHost: String
     let urlScheme: String
+    let appGroupID: String
 
     static func load(from bundle: Bundle = .main) -> AppConfig {
         func raw(_ key: String) -> String {
@@ -41,13 +43,18 @@ struct AppConfig {
         #if !DEBUG
         precondition(!revenueCatKey.hasPrefix("test_"), "Release builds must not use a RevenueCat test key.")
         #endif
+        let appGroup = required("AppGroupID")
+        guard appGroup.hasPrefix("group."), appGroup.dropFirst(6).contains(".") else {
+            fatalError("AppGroupID must look like group.com.example.app, not \(appGroup).")
+        }
         return AppConfig(
             supabaseURL: url,
             supabaseAnonKey: required("SUPABASE_ANON_KEY"),
             revenueCatAPIKey: revenueCatKey,
             postHogAPIKey: optional("POSTHOG_API_KEY"),
             postHogHost: optional("POSTHOG_HOST"),
-            urlScheme: required("APP_URL_SCHEME")
+            urlScheme: required("APP_URL_SCHEME"),
+            appGroupID: appGroup
         )
     }
 }
@@ -56,6 +63,7 @@ struct AppConfig {
 struct TemplateApp: App {
     @State private var account: AccountService
     @State private var billing: BillingService
+    private let config: AppConfig
     private let store: LocalStore?
     private let sync: SyncEngine?
     @State private var showIntro = true
@@ -68,6 +76,7 @@ struct TemplateApp: App {
         ))
         _account = State(initialValue: account)
         _billing = State(initialValue: BillingService(apiKey: config.revenueCatAPIKey))
+        self.config = config
         let store = Self.openStore()
         self.store = store
         self.sync = store.map { SyncEngine(client: account.client, store: $0, kinds: [Item.kind]) }
@@ -76,6 +85,9 @@ struct TemplateApp: App {
         Telemetry.setConsent(UserDefaults.standard.bool(forKey: "analyticsConsent"))
         Notify.installDelegate()
         RatingPrompt(ownerId: nil).recordLaunch()
+        if let store, let items = try? store.fetchAll(Item.self) {
+            Self.publishWidget(items, config: config)
+        }
     }
 
     /// Opens the local database, moving a corrupt file aside once instead of
@@ -102,7 +114,11 @@ struct TemplateApp: App {
                         selection: $tab
                     ) { index in
                         switch index {
-                        case 0: LibraryScreen(store: store, sync: sync)
+                        case 0: LibraryScreen(
+                            store: store,
+                            sync: sync,
+                            publishWidget: { items in Self.publishWidget(items, config: config) }
+                        )
                         default: SettingsScreen(account: account, billing: billing, store: store, sync: sync)
                         }
                     }
@@ -115,7 +131,14 @@ struct TemplateApp: App {
                     }
                 }
             }
-            .onOpenURL { url in Task { await account.handleOpenURL(url) } }
+            .onOpenURL { url in
+                // The widget opens the Library tab. Auth links belong to AccountKit.
+                if url.scheme == config.urlScheme && url.host == "library" {
+                    tab = 0
+                    return
+                }
+                Task { await account.handleOpenURL(url) }
+            }
             .preferredColorScheme(.light)   // DefaultTheme is light only. Drop this when your theme supports dark mode.
             .onChange(of: account.userId, initial: true) { _, userId in
                 // The restore pass emits nil before the stored session lands.
@@ -133,8 +156,32 @@ struct TemplateApp: App {
                 guard phase == .active else { return }
                 Task {
                     try? await sync?.sync()
+                    // A pull may have changed the rows while the app was away.
+                    if let store, let items = try? store.fetchAll(Item.self) {
+                        Self.publishWidget(items, config: config)
+                    }
                 }
             }
+        }
+    }
+
+    /// The widget's data. Replace the fields with whatever the app needs to show.
+    private static func publishWidget(_ items: [Item], config: AppConfig) {
+        let snapshot = WidgetSnapshot(
+            title: "Library",
+            subtitle: items.isEmpty ? "Nothing saved yet" : "\(items.count) item\(items.count == 1 ? "" : "s")",
+            symbol: "books.vertical",
+            accentHex: "A33028",   // DefaultTheme accent
+            url: URL(string: "\(config.urlScheme)://library"),
+            rows: items.prefix(2).map { WidgetSnapshot.Row(id: $0.id, title: $0.title) },
+            updatedAt: .now
+        )
+        do {
+            try WidgetBridge.publish(snapshot, appGroup: config.appGroupID)
+        } catch {
+            #if DEBUG
+            assertionFailure("Widget snapshot was not written. Check the App Group and AppGroupID: \(error)")
+            #endif
         }
     }
 
@@ -151,6 +198,7 @@ struct Item: SyncRecord {
 private struct LibraryScreen: View {
     let store: LocalStore
     let sync: SyncEngine?
+    let publishWidget: ([Item]) -> Void
     @Environment(\.theme) private var theme
     @State private var items: [Item] = []
     @State private var draft = ""
@@ -209,7 +257,12 @@ private struct LibraryScreen: View {
     }
 
     private func reload() {
-        do { items = try store.fetchAll(Item.self) } catch { problem = "Could not read local data." }
+        do {
+            items = try store.fetchAll(Item.self)
+            publishWidget(items)
+        } catch {
+            problem = "Could not read local data."
+        }
     }
 }
 

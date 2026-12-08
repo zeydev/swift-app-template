@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Must match the group in App/App.entitlements and the AppGroupID key in both
+  Info.plist files. Enable the group on both App IDs in the developer portal.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.application-groups</key>
+  <array>
+    <string>group.com.example.apptemplate</string>
+  </array>
+</dict>
+</plist>
