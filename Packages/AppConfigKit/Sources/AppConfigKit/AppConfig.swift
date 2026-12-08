@@ -11,6 +11,9 @@ public struct AppConfig: Equatable, Sendable {
     public let postHogHost: String
     public let urlScheme: String
     public let appGroupID: String
+    public let privacyPolicyURL: URL?
+    public let termsOfServiceURL: URL?
+    public let appStoreURL: URL?
 
     /// Every key the template reads. Optional keys may be empty or absent.
     public static let keys = [
@@ -21,6 +24,9 @@ public struct AppConfig: Equatable, Sendable {
         "POSTHOG_HOST",
         "APP_URL_SCHEME",
         "AppGroupID",
+        "PRIVACY_POLICY_URL",
+        "TERMS_OF_SERVICE_URL",
+        "APP_STORE_URL",
     ]
 
     public init(values: [String: String], requireProductionKeys: Bool) throws {
@@ -46,6 +52,9 @@ public struct AppConfig: Equatable, Sendable {
         self.postHogHost = Self.optional("POSTHOG_HOST", values)
         self.urlScheme = try Self.required("APP_URL_SCHEME", values)
         self.appGroupID = appGroup
+        self.privacyPolicyURL = try Self.optionalURL("PRIVACY_POLICY_URL", values)
+        self.termsOfServiceURL = try Self.optionalURL("TERMS_OF_SERVICE_URL", values)
+        self.appStoreURL = try Self.optionalURL("APP_STORE_URL", values)
     }
 
     /// Debug builds accept an empty or test analytics and billing setup. Release
@@ -77,6 +86,17 @@ public struct AppConfig: Equatable, Sendable {
     private static func optional(_ key: String, _ values: [String: String]) -> String {
         let raw = values[key] ?? ""
         return raw.contains("$(") || raw.contains("your-") ? "" : raw
+    }
+
+    /// A link the onboarding or settings screen opens. Empty means "hide the link";
+    /// a non-empty value that is not an https URL is a setup mistake worth stopping.
+    private static func optionalURL(_ key: String, _ values: [String: String]) throws -> URL? {
+        let raw = optional(key, values)
+        guard !raw.isEmpty else { return nil }
+        guard let url = URL(string: raw), url.scheme == "https", url.host?.contains(".") == true else {
+            throw AppConfigError.invalidURL(key, raw)
+        }
+        return url
     }
 }
 

@@ -11,13 +11,24 @@ import UXKit
 
 @main
 struct TemplateApp: App {
+    @UIApplicationDelegateAdaptor(PushAppDelegate.self) private var pushDelegate
+
     @State private var account: AccountService
     @State private var billing: BillingService
     private let config: AppConfig
     private let store: LocalStore?
     private let sync: SyncEngine?
+    @State private var router = Router()
+    @State private var network = NetworkMonitor()
     @State private var showIntro = true
-    @State private var tab = 0
+    @State private var showOnboarding: Bool
+    @State private var sheet: ActiveSheet?
+    @AppStorage("requireBiometricUnlock") private var biometricUnlock = false
+
+    private enum ActiveSheet: String, Identifiable {
+        case paywall, whatsNew, developer
+        var id: String { rawValue }
+    }
 
     init() {
         let config: AppConfig
@@ -32,14 +43,23 @@ struct TemplateApp: App {
         _account = State(initialValue: account)
         _billing = State(initialValue: BillingService(apiKey: config.revenueCatAPIKey))
         self.config = config
+
         let store = Self.openStore()
         self.store = store
         self.sync = store.map { SyncEngine(client: account.client, store: $0, kinds: [Item.kind]) }
+
+        let onboarding = !ConsentGate().hasAccepted
+        _showOnboarding = State(initialValue: onboarding)
+        let needsWhatsNew = !onboarding && WhatsNewGate.shouldShow(current: Self.version)
+        _sheet = State(initialValue: needsWhatsNew ? .whatsNew : nil)
+
         Telemetry.configure(apiKey: config.postHogAPIKey, host: config.postHogHost)
         // The demo reads its choice from Settings. Call this from your own consent screen otherwise.
         Telemetry.setConsent(UserDefaults.standard.bool(forKey: "analyticsConsent"))
         Notify.installDelegate()
         RatingPrompt(ownerId: nil).recordLaunch()
+        CrashReporter.start()
+
         if let store, let items = try? store.fetchAll(Item.self) {
             Self.publishWidget(items, config: config)
         }
@@ -60,41 +80,54 @@ struct TemplateApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if let store {
-                    SlidingTabShell(
-                        tabs: [
-                            TabItem("Library", systemImage: "books.vertical"),
-                            TabItem("Settings", systemImage: "gearshape"),
-                        ],
-                        selection: $tab
-                    ) { index in
-                        switch index {
-                        case 0: LibraryScreen(
-                            store: store,
-                            sync: sync,
-                            publishWidget: { items in Self.publishWidget(items, config: config) }
-                        )
-                        default: SettingsScreen(account: account, billing: billing, store: store, sync: sync)
-                        }
-                    }
-                } else {
-                    Text("Local data could not be opened.").padding()
-                }
+                content
                 if showIntro {
                     LaunchIntro(wordmark: "Template", isReady: true, onFinished: { showIntro = false }) {
                         Image(systemName: "app.fill").resizable().scaledToFit()
                     }
                 }
             }
-            .onOpenURL { url in
-                // The widget opens the Library tab. Auth links belong to AccountKit.
-                if url.scheme == config.urlScheme && url.host == "library" {
-                    tab = 0
-                    return
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !showIntro {
+                    NetworkBanner(monitor: network)
                 }
+            }
+            .onOpenURL { url in
+                if router.handle(url, scheme: config.urlScheme) { return }
                 Task { await account.handleOpenURL(url) }
             }
+            .onChange(of: router.showsPaywall) { _, wants in
+                guard wants else { return }
+                router.showsPaywall = false
+                sheet = .paywall
+            }
             .preferredColorScheme(.light)   // DefaultTheme is light only. Drop this when your theme supports dark mode.
+            .fullScreenCover(isPresented: $showOnboarding) {
+                OnboardingScreen(
+                    privacyURL: config.privacyPolicyURL,
+                    termsURL: config.termsOfServiceURL
+                ) {
+                    WhatsNewGate.markSeen(Self.version)
+                    showOnboarding = false
+                }
+            }
+            .sheet(item: $sheet) { which in
+                switch which {
+                case .paywall:
+                    PaywallScreen(
+                        billing: billing,
+                        privacyURL: config.privacyPolicyURL,
+                        termsURL: config.termsOfServiceURL
+                    ) { sheet = nil }
+                case .whatsNew:
+                    WhatsNewScreen(version: Self.version, items: Self.whatsNewItems) {
+                        WhatsNewGate.markSeen(Self.version)
+                        sheet = nil
+                    }
+                case .developer:
+                    DeveloperMenu(environment: environment) { sheet = .paywall }
+                }
+            }
             .onChange(of: account.userId, initial: true) { _, userId in
                 // The restore pass emits nil before the stored session lands.
                 if account.isRestoringSession && userId == nil { return }
@@ -117,7 +150,84 @@ struct TemplateApp: App {
                     }
                 }
             }
+            .task { network.start() }
         }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let store {
+            let shell = SlidingTabShell(
+                tabs: [
+                    TabItem("Library", systemImage: "books.vertical"),
+                    TabItem("Settings", systemImage: "gearshape"),
+                ],
+                selection: Binding(get: { router.tab }, set: { router.tab = $0 })
+            ) { index in
+                switch index {
+                case 0: LibraryScreen(
+                    store: store,
+                    sync: sync,
+                    publishWidget: { items in Self.publishWidget(items, config: config) }
+                )
+                default: SettingsScreen(
+                    account: account,
+                    billing: billing,
+                    store: store,
+                    sync: sync,
+                    appStoreURL: config.appStoreURL,
+                    openPaywall: { sheet = .paywall },
+                    openDeveloper: { sheet = .developer }
+                )
+                }
+            }
+
+            if appLockEnabled {
+                BiometricGate(reason: "Unlock the app") { shell }
+            } else {
+                shell
+            }
+        } else {
+            Text("Local data could not be opened.").padding()
+        }
+    }
+
+    /// The lock is only active while the device can still evaluate biometry.
+    /// If Face ID is removed after the toggle is set, opening beats a lock screen
+    /// with no way out. A production app should fall back to the device passcode.
+    private var appLockEnabled: Bool {
+        guard biometricUnlock else { return false }
+        if case .none = BiometricLock(reason: "Unlock the app").available { return false }
+        return true
+    }
+
+    private var environment: AppEnvironment {
+        AppEnvironment(
+            config: config,
+            account: account,
+            billing: billing,
+            store: store,
+            sync: sync,
+            router: router,
+            network: network
+        )
+    }
+
+    private static var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
+
+    /// Shown once per version bump. Edit the list when you ship.
+    private static var whatsNewItems: [WhatsNewItem] {
+        [
+            WhatsNewItem(id: "onboarding", symbol: "sparkles", title: "A real first run",
+                         detail: "Onboarding, a versioned consent gate and links to your policies."),
+            WhatsNewItem(id: "paywall", symbol: "creditcard", title: "A paywall that sells",
+                         detail: "RevenueCat plans, trial eligibility, restore and a premium state."),
+            WhatsNewItem(id: "widget", symbol: "square.grid.2x2", title: "Widget layouts",
+                         detail: "Compact and detailed layouts, configurable from the widget gallery."),
+            WhatsNewItem(id: "stability", symbol: "heart.text.square", title: "Crash reports",
+                         detail: "MetricKit diagnostics reach analytics only after consent."),
+        ]
     }
 
     /// The widget's data. Replace the fields with whatever the app needs to show.
@@ -220,4 +330,3 @@ private struct LibraryScreen: View {
         }
     }
 }
-

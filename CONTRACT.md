@@ -35,6 +35,10 @@ Read from Info.plist, which the app fills from `Config.xcconfig` (git-ignored; `
 - `POSTHOG_API_KEY`, `POSTHOG_HOST`
 - `APP_URL_SCHEME` (deep links, e.g. `myapp`); auth callback `<scheme>://auth/callback`, password reset `<scheme>://reset-password`
 - `AppGroupID` (the shared container, e.g. `group.com.you.myapp`) in both the app and widget bundles
+- `PRIVACY_POLICY_URL`, `TERMS_OF_SERVICE_URL` (optional https links shown by onboarding; empty hides them)
+- `APP_STORE_URL` (optional App Store link used by the Settings share row; empty hides it)
+
+These three link keys are set directly in `project.yml` under `targets.App.info.properties`, because an xcconfig needs `$(SLASH)` to survive a `//`. The service keys stay in `Config.xcconfig`.
 
 ## Shared interfaces
 
@@ -89,3 +93,9 @@ Other tables: `profiles(id uuid pk references auth.users, display_name text, cre
 - `TelemetryEvent` is a protocol the app's enum conforms to. TelemetryKit identifies with the Supabase user id, so `delete-account` purges that distinct id. The `posthog_identity_mappings` table is only needed if an app ever uses a different distinct id.
 - Backend adds `account_deletion_operations` (idempotency) and two secrets: `REVENUECAT_SECRET_API_KEY` (webhook re-reads the subscriber) and `CRON_SECRET` (purge job). The PostHog host secret for `delete-account` is `POSTHOG_HOST`.
 - `delete-account` does not echo `operationId`. AccountKit accepts a reply without it.
+- AppConfigKit adds optional `privacyPolicyURL`, `termsOfServiceURL` and `appStoreURL`. Empty means off; a non-https value throws `.invalidURL` at launch.
+- BillingKit adds `PaywallPlan(packages:eligibility:)`, a pure model with `rows`, `recommendedRow` and `isEmpty`. It does not import RevenueCat and does not replace `BillingService.isPremium`.
+- TelemetryKit adds `CrashReporter.start()`, which forwards MetricKit diagnostics through `Telemetry.capture(error:properties:)` and stays behind consent.
+- NotifyKit adds `PushRegistrar.register()`, `PushAppDelegate`, and the `token` and `lastError` properties.
+- UXKit adds `PermissionKind`, `PermissionAuthorization`, `PermissionCenter`, `PermissionPrimer`, `BiometryKind`, `BiometricOutcome`, `BiometricLock`, `BiometricGate`, `NetworkMonitor`, `NetworkBanner`, and `RemoteImage`.
+- The App target adds `ConsentGate`, `OnboardingScreen`, `WhatsNewGate` and `WhatsNewScreen`, `Router`, `PaywallScreen`, `DeveloperMenu` (`#if DEBUG`), and `AppEnvironment`.

@@ -5,6 +5,10 @@
   reads the snapshot from this container. Change the id here, in the widget's
   entitlements file, and in the AppGroupID key in project.yml together, then
   enable the group on both App IDs in the developer portal.
+
+  aps-environment is `development` for debug and TestFlight-capable builds. A
+  distribution profile rewrites it to `production` at signing time. Push also
+  needs the Push Notifications capability on the App ID.
 -->
 <plist version="1.0">
 <dict>
@@ -12,5 +16,7 @@
   <array>
     <string>group.com.example.apptemplate</string>
   </array>
+  <key>aps-environment</key>
+  <string>development</string>
 </dict>
 </plist>

@@ -11,6 +11,9 @@ final class AppConfigTests: XCTestCase {
         "REVENUECAT_API_KEY": "",
         "POSTHOG_API_KEY": "",
         "POSTHOG_HOST": "",
+        "PRIVACY_POLICY_URL": "https://example.com/privacy",
+        "TERMS_OF_SERVICE_URL": "https://example.com/terms",
+        "APP_STORE_URL": "",
     ]
 
     private func config(
@@ -30,6 +33,8 @@ final class AppConfigTests: XCTestCase {
         XCTAssertEqual(config.revenueCatAPIKey, "")
         XCTAssertEqual(config.postHogAPIKey, "")
         XCTAssertEqual(config.postHogHost, "")
+        XCTAssertEqual(config.privacyPolicyURL?.absoluteString, "https://example.com/privacy")
+        XCTAssertEqual(config.termsOfServiceURL?.absoluteString, "https://example.com/terms")
     }
 
     func testMissingKey() {
@@ -103,6 +108,24 @@ final class AppConfigTests: XCTestCase {
         let config = try AppConfig(values: values, requireProductionKeys: false)
 
         XCTAssertEqual(config.postHogHost, "")
+    }
+
+    func testPolicyURLsAreOptionalButValidated() throws {
+        var values = valid
+        values["PRIVACY_POLICY_URL"] = ""
+        values["TERMS_OF_SERVICE_URL"] = ""
+
+        let config = try AppConfig(values: values, requireProductionKeys: false)
+
+        XCTAssertNil(config.privacyPolicyURL)
+        XCTAssertNil(config.termsOfServiceURL)
+        XCTAssertNil(config.appStoreURL)
+        XCTAssertThrowsError(try self.config(["PRIVACY_POLICY_URL": "http://example.com/privacy"])) {
+            guard let error = $0 as? AppConfigError,
+                  case .invalidURL("PRIVACY_POLICY_URL", _) = error else {
+                return XCTFail("unexpected error \($0)")
+            }
+        }
     }
 
     func testErrorMessagesAreReadable() {

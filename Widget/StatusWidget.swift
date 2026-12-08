@@ -1,3 +1,4 @@
+import AppIntents
 import SharedStore
 import SwiftUI
 import UIKit
@@ -6,26 +7,37 @@ import WidgetKit
 struct StatusEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
+    /// Chosen in the widget editor. `placeholder(in:)` has no configuration, so
+    /// it draws the default the gallery shows.
+    let layout: WidgetLayout
 }
 
 /// Reads the snapshot the app wrote into the App Group. A widget has no network
 /// access and no shared memory with the app, so the file is the whole bridge.
-struct StatusProvider: TimelineProvider {
+/// The configuration intent only picks a layout; the data path is unchanged.
+struct StatusProvider: AppIntentTimelineProvider {
     private let store = SharedStore(appGroup: Bundle.main.appGroupID)
 
     func placeholder(in context: Context) -> StatusEntry {
-        StatusEntry(date: .now, snapshot: .placeholder)
+        StatusEntry(date: .now, snapshot: .placeholder, layout: .detailed)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
-        completion(StatusEntry(date: .now, snapshot: store?.read() ?? .placeholder))
+    // VERIFY: AppIntentTimelineProvider resolves `Context` to
+    // AppIntentTimelineProviderContext and requires these async signatures.
+    func snapshot(for configuration: StatusWidgetIntent, in context: Context) async -> StatusEntry {
+        StatusEntry(
+            date: .now,
+            snapshot: store?.read() ?? .placeholder,
+            layout: configuration.layout
+        )
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
+    func timeline(for configuration: StatusWidgetIntent, in context: Context) async -> Timeline<StatusEntry> {
         let now = Date.now
         let snapshot = store?.read()
-        let entry = StatusEntry(date: now, snapshot: snapshot)
-        completion(Timeline(entries: [entry], policy: .after(TimelinePlan.nextRefresh(for: snapshot, now: now))))
+        let entry = StatusEntry(date: now, snapshot: snapshot, layout: configuration.layout)
+        let refresh = TimelinePlan.nextRefresh(for: snapshot, now: now)
+        return Timeline(entries: [entry], policy: .after(refresh))
     }
 }
 
@@ -34,7 +46,13 @@ struct StatusWidget: Widget {
     private let kind = "StatusWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: StatusProvider()) { entry in
+        // VERIFY: AppIntentConfiguration(kind:intent:provider:content:) is the
+        // iOS 17 replacement for StaticConfiguration. Kind stays "StatusWidget".
+        AppIntentConfiguration(
+            kind: kind,
+            intent: StatusWidgetIntent.self,
+            provider: StatusProvider()
+        ) { entry in
             StatusWidgetView(entry: entry)
         }
         .configurationDisplayName("Status")
@@ -89,7 +107,8 @@ struct StatusWidgetView: View {
     }
 
     private func medium(_ snapshot: WidgetSnapshot) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        let rows = visibleRows(snapshot)
+        return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 symbol(snapshot)
                 Text(snapshot.title)
@@ -108,9 +127,9 @@ struct StatusWidgetView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !snapshot.rows.isEmpty {
+            if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(snapshot.rows.prefix(3)) { row in
+                    ForEach(rows) { row in
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(tint(snapshot))
@@ -136,7 +155,7 @@ struct StatusWidgetView: View {
                     .font(.caption)
                     .lineLimit(1)
             }
-            if let row = snapshot.rows.first {
+            if let row = visibleRows(snapshot).first {
                 Text(row.title)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -144,6 +163,13 @@ struct StatusWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Compact drops the rows and keeps title, subtitle and time. Detailed draws
+    /// the first three, which is the cap `WidgetSnapshot` documents.
+    private func visibleRows(_ snapshot: WidgetSnapshot) -> [WidgetSnapshot.Row] {
+        guard entry.layout == .detailed else { return [] }
+        return Array(snapshot.rows.prefix(3))
     }
 
     private var missing: some View {

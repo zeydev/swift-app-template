@@ -18,4 +18,6 @@ do {
 - `SUPABASE_URL` must be `https` and have a dotted host.
 - `AppGroupID` must start with `group.` and contain a dot after it.
 - `REVENUECAT_API_KEY`, `POSTHOG_API_KEY` and `POSTHOG_HOST` are optional. Empty or placeholder means "off", which is what the packages expect.
+- `PRIVACY_POLICY_URL` and `TERMS_OF_SERVICE_URL` are optional. Empty hides the links in onboarding; a non-https value stops the launch.
+- `APP_STORE_URL` is optional. Empty hides the share row in Settings; set it to the live App Store link.
 - Release builds refuse a RevenueCat key that starts with `test_`, because it sells nothing while looking configured.

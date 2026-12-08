@@ -21,6 +21,30 @@ Backend: when the app identifies a user, it must also record the distinct id in 
 
 No unit tests: the logic is a thin pass-through to the SDK.
 
+## Crash reporting
+
+`CrashReporter` subscribes to MetricKit and reports crashes as non-fatal errors through `Telemetry.capture(error:properties:)`, so the same consent gate applies.
+
+```swift
+Telemetry.configure(apiKey: posthogKey, host: posthogHost)
+Telemetry.setConsent(storedChoice)
+CrashReporter.start()      // once per launch, after configure
+```
+
+What it does:
+
+- Registers an `MXMetricManager` subscriber and drains `MXMetricManager.shared.pastDiagnosticPayloads` at startup, so reports MetricKit already holds are processed.
+- Reports only `MXCrashDiagnostic` entries: exception type, signal, and the first line of the termination reason. The call stack tree, VM region block and every other field stay on the device.
+- Caps the work at 5 crashes per launch, counted across every payload that launch delivers. The rest are dropped, not queued.
+- Never runs before `configure`. With consent off, `capture` no-ops and the payload is discarded.
+
+Limits to know:
+
+- The app that crashed cannot report its own crash. The first report after a crash always describes a previous run, usually on the next launch.
+- Diagnostics can arrive minutes after launch, or on a later launch. MetricKit controls the delivery time.
+- No MetricKit key is needed in `Info.plist`, and crash diagnostics need no background mode. Silent (`content-available`) pushes are the case that adds `UIBackgroundModes`.
+- Sending crash data changes the App Store privacy answer: declare "Crash Data" under "Diagnostics" when the app reports it. Get that reviewed with the rest of the analytics choice.
+
 ## Requested contract changes
 
 - Define `TelemetryEvent` as a protocol (`name`, `properties: [String: TelemetryValue]`) that the app enum conforms to, instead of "an app-defined enum", so the package can compile without knowing the app's cases.

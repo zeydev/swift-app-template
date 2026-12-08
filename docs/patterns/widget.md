@@ -22,6 +22,16 @@ The template's `WidgetSnapshot` has a title, an optional subtitle, a symbol, an 
 - **Do not reload on a timer.** `reloadAllTimelines` is rate limited, and a reload loop drains the user's battery for nothing. Publish when the data actually changes.
 - **Set `staleAfter` for time-sensitive data.** A countdown or a "today" summary is wrong after the boundary, so point `staleAfter` at it.
 
+## Configuration intent
+
+A static widget shows one thing. An `AppIntentConfiguration` lets the user pick what it shows without an app update. The template's `StatusWidgetIntent` offers Compact and Detailed.
+
+- Use `AppIntentConfiguration(kind:intent:provider:content:)` and `AppIntentTimelineProvider`. The provider methods are `placeholder(in:)`, `snapshot(for:in:)` and `timeline(for:in:)`, all async except the placeholder.
+- `placeholder(in:)` gets no configuration, so it must return a default layout. Never read disk there.
+- Keep the `kind` string stable. Changing it orphans widgets already on a home screen.
+- The intent lives in the widget target, not in a package, unless the app also needs the same enum.
+- A `WidgetConfigurationIntent` adds a gear to the widget, so the default must look right before the user touches it.
+
 ## Layout rules
 
 - `.supportedFamilies` decides which sizes exist. The template ships small, medium and lock screen rectangular.
@@ -36,7 +46,7 @@ The template's `WidgetSnapshot` has a title, an optional subtitle, a symbol, an 
 - A widget `kind` is part of the user's home screen. Renaming it orphans every placed instance.
 - The extension cannot read the app's `LocalStore`, call your API, or see `@State`. Everything it draws comes from the snapshot.
 - The gallery runs `placeholder(in:)`, so it must never read disk or depend on data.
-- `getSnapshot` may run with no file. Return the placeholder rather than an empty view.
+- `snapshot(for:in:)` may run with no file. Return the placeholder rather than an empty view.
 - A decode failure must render, not throw. `SharedStore.read()` returns nil on any problem.
 - Widgets do not run in the simulator's normal app process. Testing the gallery needs a simulator or device with the extension installed.
 - Widgets appear in the privacy report. If the snapshot contains personal data, declare it in the app's manifest and the privacy label.

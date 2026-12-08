@@ -61,6 +61,22 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - The feedback screen says how far over the limit the text is, and no longer blames the connection for a failure a retry will not fix.
 - Tabs are identified by index, so two tabs with the same title no longer collide.
 
+### Launch surface
+- Onboarding has three pages and ends on a versioned consent gate. The consent version is stored, so changing the terms shows the gate again. Analytics is a separate, off-by-default choice.
+- The paywall renders `PaywallPlan` from the packages RevenueCat returned. Trial copy appears only for a confirmed eligible account. Cancelled, pending, failed and premium states each have their own screen.
+- `Store.storekit` ships for local purchase tests. `docs/setup/revenuecat.md` says to select it in the scheme, which XcodeGen cannot write.
+- MetricKit crash reports go through `Telemetry.capture(error:)`, so the existing consent gate holds. Only exception type, signal and a shortened termination reason leave the device; no call stack tree.
+- `PushRegistrar` asks for permission first and only then calls `registerForRemoteNotifications`. A denied answer never reaches APNs and returns `.denied`, so a retry opens no prompt.
+- Permission primers for camera and photos sit before the one-time system prompt. "Not now" reports nil and does not spend the prompt. The Face ID prompt comes from the app lock, which explains itself on the lock screen.
+- Settings shows the current camera and photo status, plus a biometric lock that only appears when the device can evaluate biometry.
+- The offline banner reads `NWPathMonitor` and starts online, so it cannot flash on a cold launch.
+- What's New shows once per version and never on a first launch; onboarding marks the version seen.
+- The developer menu compiles in every configuration so the sheet switch stays exhaustive; Settings shows its entry point only in `#if DEBUG` builds. It cannot change entitlement truth: premium stays what RevenueCat reported.
+- `App/Localizable.xcstrings` is a String Catalog with English entries. `docs/setup/localization.md` covers adding a language.
+- The widget gained a `WidgetConfigurationIntent` with Compact and Detailed layouts, so a user can change what it shows without an app update.
+- `Router` compares the scheme and host case-insensitively, so a link is not lost to capitalisation before auth gets a chance to read it.
+- The app lock only activates while the device can still evaluate biometry. Removing Face ID after turning the toggle on opens the app instead of stranding the user on a lock screen with no way out. Known limits: sheets are attached to the root and can present over the lock screen, and there is no passcode fallback.
+
 ### App
 - `App/PrivacyInfo.xcprivacy` is a resource of the app target.
 - `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` are set.
@@ -73,7 +89,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - The app publishes on launch, after an edit and on foreground, so a pull that arrives while the app was away still reaches the widget.
 - The widget's deep link opens the Library tab before auth links reach AccountKit.
 - `AppConfig` rejects an App Group id that does not start with `group.`, so a misconfigured widget fails at launch in debug instead of showing an empty state forever.
-- The config rules moved to `AppConfigKit`, with ten tests: missing keys, placeholders, URL shape, App Group shape, optional-off values, and the release test-key rule. The app turns a load failure into one readable message at launch.
+- The config rules moved to `AppConfigKit`, with eleven tests: missing keys, placeholders, URL shape, App Group shape, optional-off values, the optional policy links, and the release test-key rule. The app turns a load failure into one readable message at launch.
 
 ### Widget
 - Six `SharedStore` tests cover the round trip, newest-write-wins, a corrupt file, `clear`, a missing group and every `TimelinePlan` branch.
@@ -102,13 +118,18 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 Everything left needs a Mac, a signed build, or real service keys.
 
 ### Needs a Mac or a device
-- RevenueCat purchase, restore and Ask to Buy with real keys.
-- PostHog delivery and opt-out behaviour.
+- RevenueCat purchase, restore and Ask to Buy with real keys, and `Store.storekit` loading once it is selected in the scheme.
+- PostHog delivery and opt-out behaviour, including whether a MetricKit diagnostic arrives after consent.
 - Sign in with Apple on a real Apple ID, including the nonce round trip.
 - The first real run of the sync integration test.
 - The App Group actually crossing processes from the app to the widget.
-- The widget gallery, the accent tint, and `.containerBackground` in dark mode and vibrant rendering.
+- The widget gallery, the `WidgetLayout` editor, the accent tint, and `.containerBackground` in dark mode and vibrant rendering.
 - Whether a reload published while the app is backgrounded reaches an installed widget.
+- Onboarding at large Dynamic Type and with reduce motion on.
+- The camera, photo and Face ID prompts on a device that has that hardware.
+- APNs registration returning a token, which needs the Push Notifications capability and a real team.
+- Face ID or Touch ID on a device with an enrolled biometric.
+- The offline banner across a real network transition.
 
 ## Patterns worth copying from other projects
 
@@ -118,19 +139,25 @@ Found while looking for earlier art. Each is a real file, not a suggestion inven
 - **Dynamic Type for a token system:** `microsoft/fluentui-apple` `UIFont+Extensions.swift` (MIT) resolves a token to the nearest `Font.TextStyle` and scales through `UIFontMetrics`. Take the resolver, not the package. `Font.custom(_:size:relativeTo:)` is the one-liner when a system design is enough.
 - **A settings screen:** `poddle` `SettingsView.swift` orders account, sync, import and export, feedback, preferences, notifications, your data, then version. `shifting` `SettingsHome.swift` shows the permission-aware row pattern, including `UIApplication.openNotificationSettingsURLString` and a refresh on `scenePhase`.
 - **Template renaming:** `JohnSundell/SwiftPlate` `main.swift` (MIT) is the token-replacement mechanism. For structured edits, fastlane's `update_app_identifier`, `update_app_group_identifiers` and `update_url_schemes` actions parse the plist and project instead of using `sed`. Since this template uses XcodeGen, the rename is mostly `project.yml`, which is what `tools/rename.py` edits.
-- **`captureException` and MetricKit:** `PostHog/posthog-ios` `PostHogSDK.swift` (MIT) confirms `captureException` respects opt-out, so the existing consent gate already covers it. `duckduckgo/apple-browsers` `HangMetricsSubscriber.swift` (Apache-2.0) shows the minimal MetricKit subscriber, including `processPastPayloads()` on launch and foreground.
+- **`captureException` and MetricKit:** `PostHog/posthog-ios` `PostHogSDK.swift` (MIT) confirms `captureException` respects opt-out, so the existing consent gate already covers it. `duckduckgo/apple-browsers` `HangMetricsSubscriber.swift` (Apache-2.0) shows the minimal MetricKit subscriber.
 - **StoreKit without a sandbox account:** `RevenueCat/purchases-ios` ships a `.storekit` file and a shared scheme that references it, plus `PaywallView` and `CustomerCenterView` usage in `SampleCat`. XcodeGen does not emit the scheme's `StoreKitConfigurationFileReference`, so that part is manual.
 - **Cheaper iOS CI:** `duckduckgo/apple-browsers` `.github/workflows/ios_pr_checks.yml` (Apache-2.0) builds app and packages in one macOS job, caches `SourcePackages` keyed on `Package.resolved`, and uploads `.xcresult` on failure. A macOS job per package for one template is more expensive than it needs to be.
 
 ## What the public comparison says is missing
 
-Ranked by cost to a new production app:
+The first comparison listed eight gaps. This pass closed five of them:
 
-1. Localization. There is no String Catalog, and retrofitting one touches every string.
-2. Dashboard-editable paywalls. RevenueCat Paywalls plus a `.storekit` file removes a sandbox account and an app update from every price-copy test.
-3. Dependency injection and snapshot tests for sync clocks, the billing queue and the paywall.
-4. Lint, format and Danger gates.
-5. Onboarding, What's New and a developer menu as screens rather than docs.
-6. Feature flags for a remote kill switch.
-7. A TestFlight upload path.
-8. Configurable widgets with App Intents, so a user can pick what a widget shows without a new app release.
+- Localization: `App/Localizable.xcstrings` plus `docs/setup/localization.md`.
+- A local StoreKit configuration: `Store.storekit`, selected in the scheme.
+- Onboarding, What's New and a developer menu as screens.
+- A configurable widget with App Intents.
+- A paywall built from the packages, with trial eligibility, restore and pending states.
+
+Still open, ranked by cost to a new production app:
+
+1. Dashboard-editable paywalls. RevenueCat Paywalls moves price-copy tests out of app releases. The template has a code paywall, which is the cheaper starting point but not the same thing.
+2. Dependency injection and snapshot tests for sync clocks, the billing queue and the paywall.
+3. Lint, format and Danger gates.
+4. Feature flags for a remote kill switch.
+5. A TestFlight upload path.
+6. Referral attribution and a reward ledger. `docs/patterns/referral.md` covers the shape; the template ships only the share row, because the reward rule is a product decision.

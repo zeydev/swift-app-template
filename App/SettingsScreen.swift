@@ -15,13 +15,20 @@ struct SettingsScreen: View {
     let billing: BillingService
     let store: LocalStore
     let sync: SyncEngine?
+    let appStoreURL: URL?
+    let openPaywall: () -> Void
+    let openDeveloper: () -> Void
 
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("analyticsConsent") private var analyticsConsent = false
+    @AppStorage("requireBiometricUnlock") private var biometricUnlock = false
     @State private var permission: NotifyPermission = .notDetermined
+    @State private var cameraStatus: PermissionAuthorization = .notDetermined
+    @State private var photosStatus: PermissionAuthorization = .notDetermined
+    @State private var biometry: BiometryKind = .none
     @State private var sheet: ActiveSheet?
     @State private var email = ""
     @State private var password = ""
@@ -30,24 +37,27 @@ struct SettingsScreen: View {
 
     /// One sheet slot: two `.sheet` modifiers on the same view can drop one another.
     private enum ActiveSheet: String, Identifiable {
-        case primer, feedback
+        case primer, feedback, cameraPrimer, photosPrimer
         var id: String { rawValue }
     }
 
     var body: some View {
         Form {
+            premiumSection
             accountSection
             remindersSection
+            permissionsSection
+            securitySection
             privacySection
             aboutSection
         }
         .scrollContentBackground(.hidden)
         .background(theme.background)
-        .task { permission = await Notify.permission() }
+        .task { await refreshPermissions() }
         .onChange(of: scenePhase) { _, phase in
             // The user may have changed permission in iOS Settings while away.
             guard phase == .active else { return }
-            Task { permission = await Notify.permission() }
+            Task { await refreshPermissions() }
         }
         .sheet(item: $sheet) { which in
             switch which {
@@ -55,7 +65,22 @@ struct SettingsScreen: View {
                 NotificationPrimer(title: "One nudge a week", message: "A quiet reminder at a time you choose.") { result in
                     sheet = nil
                     permission = result ?? .notDetermined
-                    if result == .authorized || result == .provisional { scheduleWeekly() }
+                    if result == .authorized || result == .provisional {
+                        Task { _ = await PushRegistrar.shared.register() }
+                        scheduleWeekly()
+                    }
+                }
+                .background(theme.background)
+            case .cameraPrimer:
+                PermissionPrimer(kind: .camera) { result in
+                    sheet = nil
+                    cameraStatus = result ?? .notDetermined
+                }
+                .background(theme.background)
+            case .photosPrimer:
+                PermissionPrimer(kind: .photos) { result in
+                    sheet = nil
+                    photosStatus = result ?? .notDetermined
                 }
                 .background(theme.background)
             case .feedback:
@@ -68,6 +93,22 @@ struct SettingsScreen: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Close") { sheet = nil } }
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: Premium
+
+    @ViewBuilder private var premiumSection: some View {
+        Section("Premium") {
+            if billing.isPremium {
+                LabeledContent("Status", value: "Active")
+                Button("Manage subscription") { openSubscriptionSettings() }
+            } else {
+                Button("See plans") { openPaywall() }
+                if billing.isConfigured && !billing.hasLoadedEntitlement {
+                    Text("Checking your subscription...").font(theme.body(size: 12))
                 }
             }
         }
@@ -165,6 +206,84 @@ struct SettingsScreen: View {
         }
     }
 
+    // MARK: Permissions
+
+    @ViewBuilder private var permissionsSection: some View {
+        Section("Permissions") {
+            permissionRow("Camera", status: cameraStatus, target: .cameraPrimer)
+            permissionRow("Photos", status: photosStatus, target: .photosPrimer)
+        }
+    }
+
+    private func permissionRow(
+        _ title: String, status: PermissionAuthorization, target: ActiveSheet
+    ) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(permissionLabel(status))
+                .font(theme.body(size: 13))
+                .foregroundStyle(theme.textMuted)
+            switch status {
+            case .notDetermined:
+                Button("Set up") { sheet = target }
+            case .denied:
+                // A second request cannot show the system prompt again, so send
+                // the user to the only place that can change the answer.
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            case .authorized, .limited:
+                EmptyView()
+            }
+        }
+    }
+
+    private func permissionLabel(_ status: PermissionAuthorization) -> String {
+        switch status {
+        case .notDetermined: return "Not asked"
+        case .authorized: return "On"
+        case .limited: return "Limited"
+        case .denied: return "Off in iOS Settings"
+        }
+    }
+
+    // MARK: Security
+
+    @ViewBuilder private var securitySection: some View {
+        Section("Security") {
+            Toggle(biometryLabel, isOn: $biometricUnlock)
+                .disabled(!supportsBiometry)
+            if !supportsBiometry {
+                Text("Set up Face ID or Touch ID in iOS Settings to use the app lock.")
+                    .font(theme.body(size: 12))
+                    .foregroundStyle(theme.textMuted)
+            }
+        }
+    }
+
+    private var supportsBiometry: Bool {
+        if case .none = biometry { return false }
+        return true
+    }
+
+    private var biometryLabel: String {
+        switch biometry {
+        case .faceID: return "Require Face ID"
+        case .touchID: return "Require Touch ID"
+        case .opticID: return "Require Optic ID"
+        case .none: return "Require app lock"
+        }
+    }
+
+    private func refreshPermissions() async {
+        permission = await Notify.permission()
+        cameraStatus = await PermissionCenter.status(for: .camera)
+        photosStatus = await PermissionCenter.status(for: .photos)
+        biometry = BiometricLock(reason: "Unlock the app").available
+        if !supportsBiometry { biometricUnlock = false }
+    }
+
     // MARK: Privacy
 
     @ViewBuilder private var privacySection: some View {
@@ -175,6 +294,11 @@ struct SettingsScreen: View {
                 let items = try store.fetchAll(Item.self)
                 return try DataExport.writeCSV(header: ["id", "title"], rows: items.map { [$0.id, $0.title] }, name: "items")
             }
+            if let appStoreURL {
+                ShareLink(item: appStoreURL, message: Text("Try this app.")) {
+                    Label("Share this app", systemImage: "square.and.arrow.up")
+                }
+            }
             Button("Send feedback") { sheet = .feedback }
         }
     }
@@ -182,10 +306,15 @@ struct SettingsScreen: View {
     @ViewBuilder private var aboutSection: some View {
         Section("About") {
             LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-            LabeledContent("Premium", value: billing.isPremium ? "Active" : "Free")
-            if !billing.hasLoadedEntitlement {
-                Text("Checking your subscription...").font(theme.body(size: 12))
-            }
+            #if DEBUG
+            Button("Developer") { openDeveloper() }
+            #endif
+        }
+    }
+
+    private func openSubscriptionSettings() {
+        if let url = URL(string: "https://apps.apple.com/account/subscriptions") {
+            openURL(url)
         }
     }
 
