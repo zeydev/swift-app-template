@@ -14,33 +14,15 @@
 
   <key>NSPrivacyAccessedAPITypes</key>
   <array>
-    <!-- AccountKit uses UserDefaults for app-only state. CA92.1 = read/write data only this app can access. -->
+    <!-- AccountKit, ConsentGate, WhatsNewGate and the Settings toggles use UserDefaults.
+         CA92.1 = read/write data only this app can access.
+         No app code reads file timestamps or boot time, so neither is declared here. -->
     <dict>
       <key>NSPrivacyAccessedAPIType</key>
       <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
       <key>NSPrivacyAccessedAPITypeReasons</key>
       <array>
         <string>CA92.1</string>
-      </array>
-    </dict>
-    <!-- VERIFY: only needed if app code (not GRDB, which declares its own) reads file creation or modification dates.
-         C617.1 = timestamps of files inside the app container. Remove if unused. -->
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array>
-        <string>C617.1</string>
-      </array>
-    </dict>
-    <!-- VERIFY: only needed if app code calls systemUptime or mach_absolute_time (for example motion timing or elapsed-time
-         measurement). 35F9.1 = measure time between in-app events. Remove if unused. -->
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array>
-        <string>35F9.1</string>
       </array>
     </dict>
   </array>
@@ -124,9 +106,11 @@
         <string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
       </array>
     </dict>
+    <!-- MetricKit crash reports, forwarded through PostHog only after consent.
+         The call stack tree is never sent. -->
     <dict>
       <key>NSPrivacyCollectedDataType</key>
-      <string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
+      <string>NSPrivacyCollectedDataTypeCrashData</string>
       <key>NSPrivacyCollectedDataTypeLinked</key>
       <true/>
       <key>NSPrivacyCollectedDataTypeTracking</key>

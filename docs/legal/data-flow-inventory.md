@@ -16,6 +16,7 @@ What the template collects out of the box. Add a row for every synced table, ana
 | Entitlement status, expiry, event ids | Supabase `user_entitlements` | from RevenueCat webhook | Premium across devices | Contract 6(1)(b), legal obligation 6(1)(c) | While account exists | Delete-account (cascade) |
 | Purchase records | Apple, RevenueCat | RevenueCat to Supabase webhook | Billing | Contract 6(1)(b) | Per Apple and RevenueCat | Not deleted by the app. Request from RevenueCat on user request |
 | Analytics events (`TelemetryEvent` cases), app and OS version, device type, session id | PostHog | PostHog | Product analytics | Consent 6(1)(a) | Set in PostHog project, state it in the policy | Consent off stops collection; delete-account purges person and events |
+| Crash diagnostics (exception type, signal, termination reason) | Device (MetricKit) | PostHog, only after consent | Diagnose crashes | Consent 6(1)(a) | Set in PostHog project | Consent off drops it; delete-account purges person and events |
 | Analytics consent flag | Device | none | Remember the choice | Legal obligation 6(1)(c) | Until changed or app removed | Uninstall |
 | `posthog_identity_mappings` | Supabase | none | Only if an app uses a non-account distinct id | Consent 6(1)(a) | While account exists | Delete-account (cascade) |
 | Feedback body, time, user id | Supabase `feedback` | none | Read and answer feedback | Legitimate interest 6(1)(f) | While account exists | Delete-account (cascade) |

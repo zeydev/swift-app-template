@@ -79,6 +79,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 
 ### App
 - `App/PrivacyInfo.xcprivacy` is a resource of the app target.
+- The privacy manifest declares only the required-reason APIs the app uses: UserDefaults. The file timestamp and boot time entries were removed because no app code reads them, and the crash entry is now `CrashData` instead of `OtherDiagnosticData`, matching the MetricKit reporter and the App Store Connect answers.
 - `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` are set.
 - Library writes, deletes and reloads synced rows.
 - Settings wires UXKit (rating, primer, export, feedback), NotifyKit, the analytics consent toggle and account management.

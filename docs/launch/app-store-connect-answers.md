@@ -83,12 +83,13 @@ Per data type:
 | Usage Data: Product Interaction | PostHog events, only after the user consents | Yes | No | Analytics | Only if analytics ships enabled |
 | Diagnostics: Other Diagnostic Data | App version, OS and device model that PostHog attaches to events, only after consent | Yes | No | Analytics | Only if analytics ships enabled |
 | Identifiers: Device ID | None by default | | | | Add if you store an install id or push token server-side |
-| Diagnostics: Crash Data | None by default. Apple's own crash reports do not count. | | | | Add if you add a crash SDK |
+| Diagnostics: Crash Data | MetricKit crash diagnostics forwarded through PostHog, only after consent | Yes | No | Analytics | Only when analytics is on. The call stack tree is never sent. |
 
 Reasoning for the template rows:
 
 - Purchase History is linked because RevenueCat's app user id is the Supabase user id. RevenueCat's own disclosure guide lists Purchase History with App Functionality and Analytics.
 - PostHog rows are linked because the template identifies with the Supabase user id, and they are not tracking because events never feed advertising and no advertising id is collected. Disable GeoIP and discard IP in the PostHog project, or add Coarse Location.
+- Crash Data is linked because the PostHog person is identified. It is only sent after consent, and only exception type, signal and a shortened termination reason leave the device.
 - If analytics is off in the shipping build (consent UI hidden, no capture), do not declare the analytics rows. Add them before the build that turns analytics on, and update the policy first.
 - Health: if any user content can reveal health (mood, symptoms), decide whether to declare Health & Fitness: Health. This is your decision; write it down here.
 - Server request logs (Supabase, edge functions) can hold IP addresses. If you keep or derive location from them, declare Coarse Location.
