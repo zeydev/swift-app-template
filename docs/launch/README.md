@@ -5,6 +5,7 @@ Everything between a working build and a live App Store release. Do the online s
 | File | What it is |
 |---|---|
 | [release-checklist.md](release-checklist.md) | Ordered steps from first TestFlight build to App Store release |
+| [device-qa.md](device-qa.md) | The physical-device pass: onboarding, auth, purchases, sync, push, crashes, Face ID, the widget and offline |
 | [app-store-connect-answers.md](app-store-connect-answers.md) | Fill-in template for every App Store Connect questionnaire, with reasoning |
 | [export-compliance.md](export-compliance.md) | Why `ITSAppUsesNonExemptEncryption` is `false` for this stack, and when it stops being false |
 | [../../App/PrivacyInfo.xcprivacy](../../App/PrivacyInfo.xcprivacy) | App-level privacy manifest, already a resource of the app target. The widget has its own at `Widget/PrivacyInfo.xcprivacy`. |

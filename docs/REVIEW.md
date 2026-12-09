@@ -117,10 +117,12 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 ### Tooling
 - `tools/rename.py` rewrites the product name, bundle ids, URL scheme and display name, plus any App Group derived from the bundle id, refuses a dirty tree, and verifies no template value survives.
 - CI runs on pull requests, cancels superseded runs, has job timeouts, uploads build logs on failure, and uses current action versions.
+- Dependabot checks GitHub Actions weekly. Changes that touch a workflow arrive as a PR, so CI still runs them.
+- `docs/launch/device-qa.md` is the physical-device pass. It covers every item in the open findings below with steps and expected results.
 
 ## Open findings
 
-Everything left needs a Mac, a signed build, or real service keys.
+Everything left needs a Mac, a signed build, or real service keys. Run [launch/device-qa.md](launch/device-qa.md); each item below is a section in it.
 
 ### Needs a Mac or a device
 - RevenueCat purchase, restore and Ask to Buy with real keys, and `Store.storekit` loading once it is selected in the scheme.
