@@ -32,7 +32,9 @@ public final class AccountService {
   @ObservationIgnored private let config: AccountConfig
   @ObservationIgnored private let fence = SessionFence()
   @ObservationIgnored private var observer: Task<Void, Never>?
-  private static let pendingDeletionKey = "AccountKit.pendingDeletionOperationId"
+  private static func pendingDeletionKey(forUserId userId: String) -> String {
+    "AccountKit.pendingDeletionOperationId.\(userId.lowercased())"
+  }
 
   public init(config: AccountConfig) {
     self.config = config
@@ -209,8 +211,9 @@ public final class AccountService {
     }
 
     let defaults = UserDefaults.standard
-    let operationId = defaults.string(forKey: Self.pendingDeletionKey) ?? UUID().uuidString.lowercased()
-    defaults.set(operationId, forKey: Self.pendingDeletionKey)  // saved before the request so a retry reuses it
+    let deletionKey = Self.pendingDeletionKey(forUserId: user.id.uuidString.lowercased())
+    let operationId = defaults.string(forKey: deletionKey) ?? UUID().uuidString.lowercased()
+    defaults.set(operationId, forKey: deletionKey)  // saved before the request so a retry reuses it
 
     let outcome: DeletionOutcome
     do {
@@ -229,7 +232,7 @@ public final class AccountService {
 
     switch outcome {
     case .deleted:
-      defaults.removeObject(forKey: Self.pendingDeletionKey)
+      defaults.removeObject(forKey: deletionKey)
       // The server user is gone, so the stored session can never be used again.
       // Do not gate the local teardown on the network: a failed /logout would
       // otherwise leave the deleted user signed in and still syncing.
@@ -237,7 +240,7 @@ public final class AccountService {
       isRecoveringPassword = false
       try? await client.auth.signOut(scope: .local)
     case .notDeleted:
-      defaults.removeObject(forKey: Self.pendingDeletionKey)
+      defaults.removeObject(forKey: deletionKey)
     case .unknown:
       break  // keep the operation id and the local session
     }
@@ -246,25 +249,40 @@ public final class AccountService {
 
   // MARK: Private
 
-  private var callbackURL: URL { URL(string: "\(config.urlScheme)://auth/callback")! }
-  private var resetURL: URL { URL(string: "\(config.urlScheme)://reset-password")! }
+  private var callbackURL: URL {
+    guard let url = URL(string: "\(config.urlScheme)://auth/callback") else {
+      fatalError("Invalid APP_URL_SCHEME '\(config.urlScheme)'")
+    }
+    return url
+  }
+  private var resetURL: URL {
+    guard let url = URL(string: "\(config.urlScheme)://reset-password") else {
+      fatalError("Invalid APP_URL_SCHEME '\(config.urlScheme)'")
+    }
+    return url
+  }
 
   /// Runs a session-establishing mutation behind the fence and maps SDK errors to `AccountError`.
   private func establishing(_ fallback: String, _ operation: @escaping @MainActor () async throws -> Void) async throws {
+    try Task.checkCancellation()
     fence.generation += 1  // intent: a sign-out requested before this point is now superseded
     do {
-      try await fence.run {
+      try await fence.run { [fence] in
+        try Task.checkCancellation()
         try await operation()
         // Bump while still inside the fence. A sign-out queued behind this call
         // then sees the new generation and refuses, instead of racing the release.
-        self.fence.generation += 1
+        fence.generation += 1
       }
+    } catch is CancellationError {
+      throw AccountError.cancelled
     } catch {
       throw Self.mapped(error, fallback: fallback)
     }
   }
 
   private static func mapped(_ error: Error, fallback: String) -> AccountError {
+    if error is CancellationError { return .cancelled }
     if let error = error as? AccountError { return error }
     if let urlError = error as? URLError {
       let offline: Set<URLError.Code> = [

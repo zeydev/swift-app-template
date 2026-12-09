@@ -30,27 +30,28 @@ public struct AppConfig: Equatable, Sendable {
     ]
 
     public init(values: [String: String], requireProductionKeys: Bool) throws {
-        let supabaseURL = try Self.required("SUPABASE_URL", values)
+        let cleaned = values.mapValues(Self.trimmed)
+        let supabaseURL = try Self.required("SUPABASE_URL", cleaned)
         guard let url = URL(string: supabaseURL), url.scheme == "https",
               let host = url.host, host.contains(".")
         else { throw AppConfigError.invalidURL("SUPABASE_URL", supabaseURL) }
 
-        let appGroup = try Self.required("AppGroupID", values)
+        let appGroup = try Self.required("AppGroupID", cleaned)
         guard appGroup.hasPrefix("group."), appGroup.dropFirst(6).contains(".") else {
             throw AppConfigError.invalidAppGroup(appGroup)
         }
 
-        let revenueCat = Self.optional("REVENUECAT_API_KEY", values)
+        let revenueCat = Self.optional("REVENUECAT_API_KEY", cleaned)
         if requireProductionKeys, revenueCat.hasPrefix("test_") {
             throw AppConfigError.testKeyInRelease
         }
 
         self.supabaseURL = url
-        self.supabaseAnonKey = try Self.required("SUPABASE_ANON_KEY", values)
+        self.supabaseAnonKey = try Self.required("SUPABASE_ANON_KEY", cleaned)
         self.revenueCatAPIKey = revenueCat
-        self.postHogAPIKey = Self.optional("POSTHOG_API_KEY", values)
-        self.postHogHost = Self.optional("POSTHOG_HOST", values)
-        self.urlScheme = try Self.required("APP_URL_SCHEME", values)
+        self.postHogAPIKey = Self.optional("POSTHOG_API_KEY", cleaned)
+        self.postHogHost = Self.optional("POSTHOG_HOST", cleaned)
+        self.urlScheme = try Self.required("APP_URL_SCHEME", cleaned)
         self.appGroupID = appGroup
         self.privacyPolicyURL = try Self.optionalURL("PRIVACY_POLICY_URL", values)
         self.termsOfServiceURL = try Self.optionalURL("TERMS_OF_SERVICE_URL", values)
@@ -70,6 +71,10 @@ public struct AppConfig: Equatable, Sendable {
         let requireProductionKeys = true
         #endif
         return try AppConfig(values: values, requireProductionKeys: requireProductionKeys)
+    }
+
+    private static func trimmed(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func required(_ key: String, _ values: [String: String]) throws -> String {

@@ -89,6 +89,24 @@ final class AppConfigTests: XCTestCase {
             XCTAssertEqual($0 as? AppConfigError, .testKeyInRelease)
         }
         XCTAssertNoThrow(try config(["REVENUECAT_API_KEY": "test_abc"]))
+        XCTAssertThrowsError(
+            try config(["REVENUECAT_API_KEY": "  test_abc  "], requireProductionKeys: true)
+        ) {
+            XCTAssertEqual($0 as? AppConfigError, .testKeyInRelease)
+        }
+    }
+
+    func testWhitespacePaddedValuesAreTrimmed() throws {
+        let config = try config([
+            "SUPABASE_URL": "  https://project.supabase.co  ",
+            "SUPABASE_ANON_KEY": "  anon-key  ",
+            "REVENUECAT_API_KEY": "  appl_abc  ",
+            "POSTHOG_API_KEY": "   ",
+        ])
+        XCTAssertEqual(config.supabaseURL.absoluteString, "https://project.supabase.co")
+        XCTAssertEqual(config.supabaseAnonKey, "anon-key")
+        XCTAssertEqual(config.revenueCatAPIKey, "appl_abc")
+        XCTAssertEqual(config.postHogAPIKey, "")
     }
 
     func testOptionalPlaceholdersMeanOff() throws {

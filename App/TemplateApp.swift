@@ -69,15 +69,27 @@ struct TemplateApp: App {
     }
 
     /// Opens the local database, moving a corrupt file aside once instead of
-    /// crashing on every launch.
+    /// crashing on every launch. Any throw from LocalStore is treated as
+    /// corruption, so a migration or IO failure still opens an empty store.
+    private enum StoreOpenError: Error { case couldNotOpen }
+
     private static func openStore() -> LocalStore? {
         let url = URL.applicationSupportDirectory.appending(path: "app.sqlite")
         try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        if let store = try? LocalStore(path: url.path) { return store }
-        let aside = url.appendingPathExtension("corrupt")
-        try? FileManager.default.removeItem(at: aside)
-        try? FileManager.default.moveItem(at: url, to: aside)
-        return try? LocalStore(path: url.path)
+        do {
+            return try LocalStore(path: url.path)
+        } catch {
+            let aside = url.appendingPathExtension("corrupt")
+            do {
+                try FileManager.default.removeItem(at: aside)
+                try FileManager.default.moveItem(at: url, to: aside)
+            } catch {
+                // Move failed. Retry once in place rather than losing the data.
+                return try? LocalStore(path: url.path)
+            }
+            return try? LocalStore(path: url.path)
+        }
+        .flatMap { $0 }
     }
 
     var body: some Scene {

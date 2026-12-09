@@ -10,5 +10,9 @@ let package = Package(
             name: "NotifyKit",
             swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]
         ),
+        .testTarget(
+            name: "NotifyKitTests",
+            dependencies: ["NotifyKit"]
+        ),
     ]
 )

@@ -8,9 +8,16 @@ public enum NotifyPermission: Sendable, Equatable {
     case notDetermined, denied, provisional, authorized
 }
 
-public enum NotifyError: Error, Equatable {
+public enum NotifyError: Error, Equatable, LocalizedError {
     case notAuthorized
     case invalidTime
+
+    public var errorDescription: String? {
+        switch self {
+        case .notAuthorized: "Notifications are turned off. Change this in Settings."
+        case .invalidTime: "That time is not valid. Choose a time between 00:00 and 23:59."
+        }
+    }
 }
 
 /// Calendar weekday numbers for `DateComponents.weekday`.
@@ -50,7 +57,7 @@ public enum Notify {
         case .denied: return .denied
         case .provisional: return .provisional
         case .authorized, .ephemeral: return .authorized
-        @unknown default: return .authorized
+        @unknown default: return .denied
         }
     }
 
@@ -67,8 +74,10 @@ public enum Notify {
     /// accepts the request and then never delivers it.
     public static func schedule(id: String, title: String, body: String,
                                 at components: DateComponents, repeats: Bool) async throws {
-        if let hour = components.hour, !(0...23).contains(hour) { throw NotifyError.invalidTime }
-        if let minute = components.minute, !(0...59).contains(minute) { throw NotifyError.invalidTime }
+        guard let hour = components.hour, (0...23).contains(hour),
+              let minute = components.minute, (0...59).contains(minute) else {
+            throw NotifyError.invalidTime
+        }
         if await permission() == .denied { throw NotifyError.notAuthorized }
         let content = UNMutableNotificationContent()
         content.title = title

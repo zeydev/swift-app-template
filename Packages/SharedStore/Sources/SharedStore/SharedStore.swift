@@ -55,7 +55,10 @@ public struct SharedStore: Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try encoder.encode(snapshot).write(to: fileURL, options: .atomic)
+            try encoder.encode(snapshot).write(
+                to: fileURL,
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            )
         } catch {
             throw SharedStoreError.writeFailed
         }

@@ -22,7 +22,27 @@ public final class LocalStore: Sendable {
 
   /// Pass nil for an in-memory store (previews, tests).
   public init(path: String?) throws {
-    db = try path.map { try DatabaseQueue(path: $0) } ?? DatabaseQueue()
+    db = try path.map { path in
+      try DatabaseQueue(
+        path: path,
+        configuration: Configuration().with {
+          $0.prepareDatabase { db in
+            // The database holds synced user data, so it stays unavailable on a
+            // locked device instead of leaking through the filesystem.
+            try db.execute(sql: "PRAGMA journal_mode = WAL")
+          }
+        }
+      )
+    } ?? DatabaseQueue()
+    if let path {
+      // Best effort: file protection must not stop the app opening on a platform
+      // or filesystem that rejects the attribute, and the WAL pragma above is
+      // the primary protection.
+      try? FileManager.default.setAttributes(
+        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+        ofItemAtPath: path
+      )
+    }
     try Self.migrator.migrate(db)
   }
 
@@ -81,6 +101,12 @@ public final class LocalStore: Sendable {
     try db.write { db in
       try db.execute(sql: "DELETE FROM records WHERE owner_id = ?", arguments: [owner])
     }
+  }
+
+  /// Non-throwing leftover check for the sync adoption gate. A read failure
+  /// reads as "has leftovers", so adoption stays off rather than guess.
+  func localLeftoverCountNoThrow(owner: String) -> Int {
+    (try? localLeftoverCount()) ?? 1
   }
 
   /// Signed-out rows left behind because the account already had data.

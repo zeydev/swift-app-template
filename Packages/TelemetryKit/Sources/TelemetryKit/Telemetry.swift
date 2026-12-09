@@ -16,6 +16,8 @@ public enum Telemetry {
 
     /// Call once at launch. Empty key or host leaves telemetry off.
     public static func configure(apiKey: String, host: String) {
+        let apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !configured, !apiKey.isEmpty, !host.isEmpty else { return }
         let config = PostHogConfig(apiKey: apiKey, host: host)
         config.optOut = true                          // nothing leaves the device before consent
@@ -48,17 +50,19 @@ public enum Telemetry {
 
     /// Pass the Supabase user id on sign-in, nil on sign-out. The id is held even
     /// while consent is missing, so a later opt-in starts on the right person.
+    /// Sign-out clears it so the previous distinct id cannot resume on a later consent.
     public static func identify(userId: String?) {
         self.userId = userId
-        guard configured, consent else { return }
-        if let userId {
-            // No user properties: only the id. The backend maps it in posthog_identity_mappings.
-            PostHogSDK.shared.identify(userId)
-        } else {
+        guard configured else { return }
+        if userId == nil {
             PostHogSDK.shared.reset()
             // reset() clears the persisted opt-out state; reapply the current choice.
-            PostHogSDK.shared.optIn()
+            if consent { PostHogSDK.shared.optIn() } else { PostHogSDK.shared.optOut() }
+            return
         }
+        guard consent, let userId else { return }
+        // No user properties: only the id. The backend maps it in posthog_identity_mappings.
+        PostHogSDK.shared.identify(userId)
     }
 
     public static func capture(_ event: TelemetryEvent) {

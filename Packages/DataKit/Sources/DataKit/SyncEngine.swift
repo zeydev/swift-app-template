@@ -82,15 +82,13 @@ public actor SyncEngine {
       // One kind failing must not stop the others. A missing table or one rejected
       // row used to abort every kind and leave sync dead until the app restarted.
       var failures: [Error] = []
-      var remoteEmpty = true
       var pullFailed = false
 
       for kind in kinds {
         do {
-          let pulled = try await Self.pull(
+          _ = try await Self.pull(
             client: client, store: store, kind: kind, owner: owner, check: check, stillValid: stillValid
           )
-          if pulled > 0 { remoteEmpty = false }
         } catch is CancellationError {
           throw CancellationError()
         } catch {
@@ -99,11 +97,12 @@ public actor SyncEngine {
         }
       }
 
-      // Adopt rows written before sign-in only when the account is provably empty
-      // on the server. Doing it from local state alone can overwrite an account
-      // that has rows on another device.
-      if remoteEmpty, !pullFailed, !kinds.isEmpty {
-        try store.adoptLocalRows(into: owner)
+      // Adopt rows written before sign-in only when the account is provably
+      // empty on the server. Local emptiness alone is not proof: an account
+      // with rows on another device looks empty here until the pull lands.
+      // An empty pull that still failed to complete is not proof either.
+      if !pullFailed, !kinds.isEmpty, kinds.allSatisfy({ store.localLeftoverCountNoThrow(owner: owner) == 0 }) {
+        try? store.adoptLocalRows(into: owner)
       }
 
       for kind in kinds {

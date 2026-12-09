@@ -5,6 +5,7 @@ import RevenueCat
 public enum BillingError: Error, Equatable, LocalizedError {
     case notConfigured
     case packageNotFound(String)
+    case generic
     case cancelled
     /// Ask to Buy or SCA: the purchase is waiting for approval, so it is neither
     /// a failure nor a grant. Listen to `customerInfoStream` for the outcome.
@@ -19,6 +20,7 @@ public enum BillingError: Error, Equatable, LocalizedError {
         switch self {
         case .notConfigured: "Purchases are unavailable right now."
         case .packageNotFound: "That plan is no longer available."
+        case .generic: "Purchase failed. Please try again."
         case .cancelled: "Purchase cancelled."
         case .pending: "Waiting for approval. You will be notified when it completes."
         case .nothingToRestore: "No previous purchase was found."
@@ -59,6 +61,7 @@ public final class BillingService {
     @ObservationIgnored private var streamTask: Task<Void, Never>?
 
     public init(apiKey: String) {
+        let apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty,
               !BillingRules.isBlockedTestKey(apiKey, isDebugBuild: BillingRules.isDebugBuild) else {
             isConfigured = false
@@ -123,7 +126,8 @@ public final class BillingService {
     /// otherwise render an empty paywall with nothing to explain it.
     public func loadOfferings() async throws {
         guard isConfigured else { throw BillingError.notConfigured }
-        try await enqueue { [self] in
+        do {
+          try await enqueue { [self] in
             guard let current = try await Purchases.shared.offerings().current,
                   !current.availablePackages.isEmpty else {
                 rcPackages = [:]
@@ -143,6 +147,13 @@ public final class BillingService {
                                     hasIntro: pkg.storeProduct.introductoryDiscount != nil)
                 )
             }
+          }
+        } catch let error as BillingError {
+          throw error
+        } catch is CancellationError {
+          throw BillingError.cancelled
+        } catch {
+          throw BillingError.generic
         }
     }
 
@@ -169,12 +180,20 @@ public final class BillingService {
     /// Throws `.nothingToRestore` when restore succeeds but grants no `premium`.
     public func restore() async throws {
         guard isConfigured else { throw BillingError.notConfigured }
-        try await enqueue { [self] in
+        do {
+          try await enqueue { [self] in
             // The same identity rule as purchase: a restore on the anonymous id
             // would grant premium locally and never reach the backend.
             try await requireIdentity()
             apply(try await Purchases.shared.restorePurchases())
             if !isPremium { throw BillingError.nothingToRestore }
+          }
+        } catch let error as BillingError {
+          throw error
+        } catch is CancellationError {
+          throw BillingError.cancelled
+        } catch {
+          throw BillingError.generic
         }
     }
 
@@ -207,12 +226,14 @@ public final class BillingService {
 
     /// Ask to Buy and SCA arrive as thrown errors, not as `userCancelled`.
     /// Mapping them keeps the UI from offering "try again" on a pending purchase.
+    /// Unmapped SDK errors never reach the UI, so raw SDK text cannot leak.
     nonisolated static func mapPurchaseError(_ error: Error) -> Error {
-        guard let code = error as? ErrorCode else { return error }
+        if error is CancellationError { return BillingError.cancelled }
+        guard let code = error as? ErrorCode else { return BillingError.generic }
         switch code {
         case .purchaseCancelledError: return BillingError.cancelled
         case .paymentPendingError: return BillingError.pending
-        default: return error
+        default: return BillingError.generic
         }
     }
 

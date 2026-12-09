@@ -74,24 +74,54 @@ public struct BiometricLock: Sendable {
         return outcome == .success
     }
 
-    /// The detailed result. Biometric-only: a passcode fallback is the system's
-    /// own flow, not this gate's decision.
+    /// The detailed result. Biometrics first. On lockout or when the user asks
+    /// for the fallback, retry with `.deviceOwnerAuthentication`, which shows
+    /// the passcode field. Without that second step a locked-out user has no
+    /// path back into the app while the toggle stays on.
     public func evaluate() async -> BiometricOutcome {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            // A failed policy check means there is no usable biometry; the error
-            // only refines why, so a missing error still reads as unavailable.
             guard let error else { return .unavailable }
-            return Self.outcome(for: error, fallback: .unavailable)
+            let outcome = Self.outcome(for: error, fallback: .unavailable)
+            // Lockout means biometry is temporarily refused, not gone. The
+            // passcode policy is the way out the lockout message promises.
+            if outcome == .lockedOut { return await evaluateWithPasscode() }
+            return outcome
         }
         do {
             _ = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                                                  localizedReason: reason)
             return .success
         } catch {
+            let outcome = Self.outcome(for: error, fallback: .failed)
+            if outcome == .lockedOut || outcome == .cancelled, Self.isFallbackRequest(error) {
+                return await evaluateWithPasscode()
+            }
+            return outcome
+        }
+    }
+
+    /// Passcode (or biometrics again, if the system prefers) via the combined
+    /// policy. A fresh context, so a locked-out biometry context cannot block it.
+    private func evaluateWithPasscode() async -> BiometricOutcome {
+        let context = LAContext()
+        context.localizedFallbackTitle = "Use passcode"
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            return .unavailable
+        }
+        do {
+            _ = try await context.evaluatePolicy(.deviceOwnerAuthentication,
+                                                 localizedReason: reason)
+            return .success
+        } catch {
             return Self.outcome(for: error, fallback: .failed)
         }
+    }
+
+    private static func isFallbackRequest(_ error: Error) -> Bool {
+        (error as? LAError)?.code == .userFallback
     }
 
     // LAError imports as a bridged struct on iOS 17, so the reasons live on
