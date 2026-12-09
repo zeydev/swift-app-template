@@ -117,7 +117,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 
 ### Tooling
 - `tools/rename.py` rewrites the product name, bundle ids, URL scheme and display name, plus any App Group derived from the bundle id, refuses a dirty tree, and verifies no template value survives.
-- CI runs on pull requests, cancels superseded runs, has job timeouts, uploads build logs on failure, and uses current action versions.
+- CI runs on pull requests, cancels superseded runs, has job timeouts, uploads build logs on failure, and uses current action versions. Package jobs retry `simctl` before failing, because CoreSimulator can stall on a cold runner.
 - Dependabot checks GitHub Actions weekly. Changes that touch a workflow arrive as a PR, so CI still runs them.
 - `docs/launch/device-qa.md` is the physical-device pass. It covers every item in the open findings below with steps and expected results.
 
