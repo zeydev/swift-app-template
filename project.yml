@@ -76,6 +76,10 @@ targets:
       - package: AppConfigKit
       - package: ShellKit
       - target: WidgetExtension
+    scheme:
+      # Wires Store.storekit into the App scheme's run action, so a fresh
+      # `xcodegen` keeps local purchase testing selected.
+      storeKitConfiguration: Store.storekit
 
   WidgetExtension:
     type: app-extension

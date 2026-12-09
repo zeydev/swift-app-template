@@ -49,14 +49,16 @@ struct TemplateApp: App {
         self.store = store
         self.sync = store.map { SyncEngine(client: account.client, store: $0, kinds: [Item.kind]) }
 
-        let onboarding = !ConsentGate().hasAccepted
+        let consent = ConsentGate()
+        let onboarding = !consent.hasAccepted
         _showOnboarding = State(initialValue: onboarding)
         let needsWhatsNew = !onboarding && WhatsNewGate.shouldShow(current: Self.version)
         _sheet = State(initialValue: needsWhatsNew ? .whatsNew : nil)
 
         Telemetry.configure(apiKey: config.postHogAPIKey, host: config.postHogHost)
-        // The demo reads its choice from Settings. Call this from your own consent screen otherwise.
-        Telemetry.setConsent(UserDefaults.standard.bool(forKey: "analyticsConsent"))
+        // Analytics is a separate choice, but it cannot take effect before the
+        // legal gate. A toggle left on during an abandoned onboarding stays off.
+        Telemetry.setConsent(consent.hasAccepted && UserDefaults.standard.bool(forKey: "analyticsConsent"))
         Notify.installDelegate()
         RatingPrompt(ownerId: nil).recordLaunch()
         CrashReporter.start()

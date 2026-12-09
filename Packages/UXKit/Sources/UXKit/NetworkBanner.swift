@@ -10,7 +10,8 @@ import DesignKit
 public final class NetworkMonitor {
     public private(set) var isOnline: Bool = true
 
-    @ObservationIgnored private let monitor = NWPathMonitor()
+    /// Immutable, and only cancelled from `deinit`, so the off-actor read is safe.
+    @ObservationIgnored nonisolated(unsafe) private let monitor = NWPathMonitor()
     @ObservationIgnored private let queue = DispatchQueue(label: "uxkit.network.monitor")
     @ObservationIgnored private var started = false
 
@@ -30,8 +31,6 @@ public final class NetworkMonitor {
         monitor.start(queue: queue)
     }
 
-    // VERIFY: Swift 5 mode allows reading main-actor state in deinit. Swift 6 will
-    // want `nonisolated(unsafe)` on the monitor.
     deinit {
         monitor.cancel()
     }

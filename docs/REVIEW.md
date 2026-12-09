@@ -63,8 +63,9 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 
 ### Launch surface
 - Onboarding has three pages and ends on a versioned consent gate. The consent version is stored, so changing the terms shows the gate again. Analytics is a separate, off-by-default choice.
+- Analytics is applied only after the legal gate. A toggle left on during an abandoned onboarding stays off, so a MetricKit crash report cannot ship before the terms were accepted.
 - The paywall renders `PaywallPlan` from the packages RevenueCat returned. Trial copy appears only for a confirmed eligible account. Cancelled, pending, failed and premium states each have their own screen.
-- `Store.storekit` ships for local purchase tests. `docs/setup/revenuecat.md` says to select it in the scheme, which XcodeGen cannot write.
+- `Store.storekit` ships for local purchase tests, and `project.yml` wires it into the App scheme's run action, so `xcodegen` keeps it selected.
 - MetricKit crash reports go through `Telemetry.capture(error:)`, so the existing consent gate holds. Only exception type, signal and a shortened termination reason leave the device; no call stack tree.
 - `PushRegistrar` asks for permission first and only then calls `registerForRemoteNotifications`. A denied answer never reaches APNs and returns `.denied`, so a retry opens no prompt.
 - Permission primers for camera and photos sit before the one-time system prompt. "Not now" reports nil and does not spend the prompt. The Face ID prompt comes from the app lock, which explains itself on the lock screen.
@@ -75,7 +76,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - `App/Localizable.xcstrings` is a String Catalog with English entries. `docs/setup/localization.md` covers adding a language.
 - The widget gained a `WidgetConfigurationIntent` with Compact and Detailed layouts, so a user can change what it shows without an app update.
 - ShellKit's `Router` compares the scheme and host case-insensitively, so a link is not lost to capitalisation before auth gets a chance to read it.
-- The app lock only activates while the device can still evaluate biometry. Removing Face ID after turning the toggle on opens the app instead of stranding the user on a lock screen with no way out. Known limits: sheets are attached to the root and can present over the lock screen, and there is no passcode fallback.
+- The app lock only activates while the device can still evaluate biometry. Removing Face ID after turning the toggle on opens the app instead of stranding the user on a lock screen with no way out. It re-locks after the app goes to the background and covers the content while inactive, so the app switcher snapshot does not show it. Known limits: sheets are attached to the root and can present over the lock screen, and there is no passcode fallback.
 
 ### App
 - `App/PrivacyInfo.xcprivacy` is a resource of the app target.

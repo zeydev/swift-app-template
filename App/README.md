@@ -12,7 +12,7 @@ The project is generated, not committed. `project.yml` is the source of truth.
 4. Open the project and set your team under Signing & Capabilities for the App and WidgetExtension targets.
 5. Add the Sign in with Apple capability, and Push Notifications if you use `PushRegistrar`, to the app target.
 6. Enable the App Group `group.com.example.apptemplate` on both App IDs in the developer portal.
-7. Select `Store.storekit` in the App scheme if you want local purchases. XcodeGen regenerates the scheme, so reselect it after every `xcodegen`.
+7. `project.yml` wires `Store.storekit` into the App scheme for local purchases. Confirm it under Run > Options after `xcodegen`.
 8. Build and run.
 
 `App/App.entitlements` and `Widget/WidgetExtension.entitlements` declare the shared group. Keep them identical, and keep the `AppGroupID` key in `project.yml` in step with both. A mismatch leaves the widget on its empty state.

@@ -118,9 +118,11 @@ public struct BiometricGate<Content: View>: View {
     private let content: () -> Content
 
     @Environment(\.theme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var unlocked = false
     @State private var busy = false
     @State private var failure: BiometricOutcome?
+    @State private var needsUnlock = false
 
     public init(reason: String, @ViewBuilder content: @escaping () -> Content) {
         self.lock = BiometricLock(reason: reason)
@@ -135,11 +137,34 @@ public struct BiometricGate<Content: View>: View {
                 lockScreen
             }
         }
+        .overlay {
+            // Cover the content as soon as the app leaves the foreground, so the
+            // app switcher snapshot does not show it.
+            if scenePhase != .active {
+                theme.background.ignoresSafeArea()
+            }
+        }
         .task { @MainActor in
             // One prompt per appearance. The guard also covers a task that is
             // re-run while the first prompt is still open.
             guard !unlocked, !busy else { return }
             await unlock()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                unlocked = false
+                failure = nil
+                needsUnlock = true
+            case .active:
+                // Prompt once on the return from the background, not on every
+                // inactive/active pair caused by a system prompt.
+                guard needsUnlock, !unlocked, !busy else { return }
+                needsUnlock = false
+                Task { @MainActor in await unlock() }
+            default:
+                break
+            }
         }
     }
 
@@ -209,12 +234,11 @@ public struct BiometricGate<Content: View>: View {
 }
 
 private extension BiometryKind {
-    // VERIFY: "opticid" ships in the iOS 17 symbol set; use "eye" if it is missing.
     var systemImage: String {
         switch self {
         case .faceID: return "faceid"
         case .touchID: return "touchid"
-        case .opticID: return "opticid"
+        case .opticID: return "eye"
         case .none: return "lock"
         }
     }

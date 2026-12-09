@@ -69,8 +69,10 @@ Also set the largest Dynamic Type size and repeat the pages. Nothing should clip
 1. Settings > Security. Turn on Require Face ID.
 2. Background and reopen the app. Expect the lock screen and a Face ID prompt.
 3. Cancel the prompt. Expect the lock to stay, with an Unlock button.
-4. Remove Face ID in iOS Settings, reopen the app. Expect the app to open rather than lock you out. This is the documented fail-open.
-5. Known limit: a deep link or the What's New sheet can present over the lock screen. Confirm no account data is visible there.
+4. Open the app switcher while unlocked. Expect the app snapshot to be covered.
+5. Background and reopen. Expect the prompt again, not the content.
+6. Remove Face ID in iOS Settings, reopen the app. Expect the app to open rather than lock you out. This is the documented fail-open.
+7. Known limit: a deep link or the What's New sheet can present over the lock screen. Confirm no account data is visible there.
 
 ## 8. Widget
 

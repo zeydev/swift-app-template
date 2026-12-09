@@ -120,9 +120,6 @@ struct OnboardingScreen: View {
                     }
                 }
                 .tint(theme.accent)
-                .onChange(of: analyticsConsent) { _, granted in
-                    Telemetry.setConsent(granted)
-                }
             }
             .padding(28)
         }
@@ -160,6 +157,9 @@ struct OnboardingScreen: View {
                     Spacer()
                     Button("Get started") {
                         gate.accept()
+                        // The analytics choice only takes effect once the legal
+                        // gate is accepted.
+                        Telemetry.setConsent(analyticsConsent)
                         onFinished()
                     }
                     .buttonStyle(PrimaryButtonStyle())

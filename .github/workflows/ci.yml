@@ -25,12 +25,29 @@ jobs:
         working-directory: Packages/${{ matrix.pkg }}
         run: |
           set -o pipefail
-          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          SIM=$(python3 - <<'PY'
+          import json, subprocess, sys
+          try:
+              out = subprocess.run(
+                  ["xcrun", "simctl", "list", "devices", "available", "-j"],
+                  capture_output=True, text=True, timeout=90, check=True
+              ).stdout
+          except Exception as error:
+              print(f"simctl failed: {error}", file=sys.stderr)
+              sys.exit(1)
+          devices = json.loads(out)["devices"]
+          print(next(
+              device["udid"]
+              for runtime, items in devices.items() if "iOS" in runtime
+              for device in items if device["name"].startswith("iPhone")
+          ))
+          PY
+          )
           SCHEME=${{ matrix.pkg }}
           if xcodebuild -list 2>/dev/null | grep -q "${{ matrix.pkg }}-Package"; then SCHEME="${{ matrix.pkg }}-Package"; fi
           if [ -d Tests ]; then ACTION=test; else ACTION=build; fi
           echo "xcodebuild $ACTION -scheme $SCHEME on $SIM"
-          xcodebuild $ACTION -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$SIM" -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|warning: .*(Sendable|concurrency)|Test Suite|Executed|passed|failed|\*\* (BUILD|TEST)" || true
+          xcodebuild $ACTION -scheme "$SCHEME" -destination "platform=iOS Simulator,id=$SIM" -destination-timeout 120 -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|warning: .*(Sendable|concurrency)|Test Suite|Executed|passed|failed|\*\* (BUILD|TEST)" || true
           grep -q "\*\* \(BUILD\|TEST\) SUCCEEDED \*\*" build.log
       - name: Upload build log
         if: failure()
@@ -54,7 +71,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild build -project AppTemplate.xcodeproj -scheme App -destination "generic/platform=iOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|\*\* BUILD" || true
+          xcodebuild build -project AppTemplate.xcodeproj -scheme App -destination "generic/platform=iOS Simulator" -destination-timeout 120 -derivedDataPath build CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation -skipMacroValidation 2>&1 | tee build.log | grep -E "error:|\*\* BUILD" || true
           grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
       - name: Check the widget is embedded
         run: |
