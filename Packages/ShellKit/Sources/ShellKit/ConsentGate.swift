@@ -5,7 +5,7 @@ import Foundation
 /// Bump `version` when the terms change, and every user sees the gate again
 /// instead of carrying an old acceptance forward. Analytics consent is a
 /// separate choice, stored under `analyticsConsent`.
-struct ConsentGate {
+public struct ConsentGate {
     public static let version = "1"
     private static let key = "legalConsentVersion"
 
