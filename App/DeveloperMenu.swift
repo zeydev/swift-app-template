@@ -3,6 +3,7 @@ import BillingKit
 import DesignKit
 import NotifyKit
 import SharedStore
+import ShellKit
 import SwiftUI
 
 /// Switches that make the awkward states reachable without deleting the app.

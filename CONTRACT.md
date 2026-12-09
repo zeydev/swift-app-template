@@ -23,6 +23,7 @@ Every builder reads this file first. It fixes the names and interfaces that pack
 | `UXKit` | Rating prompt, notification primer, data export, feedback screen | DesignKit, NotifyKit |
 | `SharedStore` | App Group snapshot store and `WidgetBridge` for the widget | none |
 | `AppConfigKit` | Reads and validates the Info.plist config keys | none |
+| `ShellKit` | Legal consent gate, What's New gate, URL router | none |
 
 The app target lives in `App/` (Swift files plus `Config.example.xcconfig`). The widget extension lives in `Widget/` and links only `SharedStore`. Backend lives in `supabase/`. Setup docs for online services live in `docs/setup/`.
 
@@ -98,4 +99,5 @@ Other tables: `profiles(id uuid pk references auth.users, display_name text, cre
 - TelemetryKit adds `CrashReporter.start()`, which forwards MetricKit diagnostics through `Telemetry.capture(error:properties:)` and stays behind consent.
 - NotifyKit adds `PushRegistrar.register()`, `PushAppDelegate`, and the `token` and `lastError` properties.
 - UXKit adds `PermissionKind`, `PermissionAuthorization`, `PermissionCenter`, `PermissionPrimer`, `BiometryKind`, `BiometricOutcome`, `BiometricLock`, `BiometricGate`, `NetworkMonitor`, `NetworkBanner`, and `RemoteImage`.
-- The App target adds `ConsentGate`, `OnboardingScreen`, `WhatsNewGate` and `WhatsNewScreen`, `Router`, `PaywallScreen`, `DeveloperMenu` (`#if DEBUG`), and `AppEnvironment`.
+- ShellKit adds `ConsentGate` (versioned legal acceptance), `WhatsNewGate` (`shouldShow`, `markSeen`, `reset`), and `Router` (`tab`, `showsPaywall`, `handle(_:scheme:)`).
+- The App target adds `OnboardingScreen`, `WhatsNewScreen`, `PaywallScreen`, `DeveloperMenu`, and `AppEnvironment`.

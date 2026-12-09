@@ -74,7 +74,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - The developer menu compiles in every configuration so the sheet switch stays exhaustive; Settings shows its entry point only in `#if DEBUG` builds. It cannot change entitlement truth: premium stays what RevenueCat reported.
 - `App/Localizable.xcstrings` is a String Catalog with English entries. `docs/setup/localization.md` covers adding a language.
 - The widget gained a `WidgetConfigurationIntent` with Compact and Detailed layouts, so a user can change what it shows without an app update.
-- `Router` compares the scheme and host case-insensitively, so a link is not lost to capitalisation before auth gets a chance to read it.
+- ShellKit's `Router` compares the scheme and host case-insensitively, so a link is not lost to capitalisation before auth gets a chance to read it.
 - The app lock only activates while the device can still evaluate biometry. Removing Face ID after turning the toggle on opens the app instead of stranding the user on a lock screen with no way out. Known limits: sheets are attached to the root and can present over the lock screen, and there is no passcode fallback.
 
 ### App
@@ -95,6 +95,10 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 ### Widget
 - Six `SharedStore` tests cover the round trip, newest-write-wins, a corrupt file, `clear`, a missing group and every `TimelinePlan` branch.
 - The widget builds in CI with the app, so the `WidgetExtension` target and the extension embedding are checked on every run.
+
+### ShellKit
+- Fifteen tests cover the legal consent version, the What's New first-launch and version rules, and the router: widget and paywall links, case-insensitive scheme and host, auth callbacks left to AccountKit, and a foreign scheme reported as not handled.
+- The shell logic lives in a package rather than the app target, so the tests run without launching the app and its placeholder config.
 
 ### Backend
 - `delete-account` no longer reads `posthog_identity_mappings`. Migration `20270101000500` revokes client writes on it.

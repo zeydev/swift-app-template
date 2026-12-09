@@ -44,11 +44,11 @@ The demo has no Home screen of its own. Add one as the first entry in the `tabs`
 
 ## First run and the URL router
 
-`TemplateApp.init` decides between onboarding and What's New. `Router` owns the widget and paywall deep links; `onOpenURL` hands anything it does not recognise to `AccountService`, so auth callbacks keep working.
+`TemplateApp.init` decides between onboarding and What's New. ShellKit's `Router` owns the widget and paywall deep links; `onOpenURL` hands anything it does not recognise to `AccountService`, so auth callbacks keep working.
 
-Bump `ConsentGate.version` when the terms change. That shows the gate to every user again instead of carrying an old acceptance forward.
+Bump ShellKit's `ConsentGate.version` when the terms change. That shows the gate to every user again instead of carrying an old acceptance forward.
 
-`WhatsNewGate.shouldShow(current:)` compares the seen version with `CFBundleShortVersionString`, so the sheet appears on the first launch of a new version and never for a brand-new install.
+ShellKit's `WhatsNewGate.shouldShow(current:)` compares the seen version with `CFBundleShortVersionString`, so the sheet appears on the first launch of a new version and never for a brand-new install.
 
 ## The widget
 

@@ -2,7 +2,7 @@
 
 A starting point for pure SwiftUI iOS apps: accounts, local-first sync, subscriptions, analytics, notifications, a settings screen, and a Supabase backend. It also ships the launch surface most templates skip: a three-page onboarding with a versioned consent gate, a real paywall with trial eligibility, remote push registration, MetricKit crash reports, permission primers, a biometric lock, an offline banner, What's New, a debug-only developer menu, a String Catalog, and a widget the user can configure. The UI layer is swappable, so each app supplies its own `Theme`.
 
-CI compiles everything on every push and pull request: `App` and the widget through XcodeGen, all 9 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never signs in, schedules a notification, opens the feedback screen or syncs against a real project, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
+CI compiles everything on every push and pull request: `App` and the widget through XcodeGen, all 10 packages against an iOS simulator, and the Supabase migrations with pgTAP. That proves the code compiles. It does not prove the app works: the demo never signs in, schedules a notification, opens the feedback screen or syncs against a real project, so those paths are compiled but unexercised. `// VERIFY:` marks the API assumptions a compiler cannot settle.
 
 ## Layout
 
@@ -18,6 +18,7 @@ CI compiles everything on every push and pull request: `App` and the widget thro
 | `Packages/UXKit` | Rating prompt, notification and system permission primers, biometric lock, offline banner, remote image, data export, feedback screen |
 | `Packages/SharedStore` | App Group snapshot store and `WidgetBridge`, shared by the app and the widget |
 | `Packages/AppConfigKit` | Reads and validates the Info.plist config keys |
+| `Packages/ShellKit` | App-shell logic with tests: the legal consent gate, the What's New gate, and the URL router |
 | `Widget/` | Home screen widget: small, medium and lock screen rectangular, with compact and detailed layouts chosen from the widget gallery |
 | `supabase/` | Migrations, edge functions (`delete-account`, `revenuecat-webhook`, `purge-unverified-accounts`), pgTAP tests |
 | `docs/setup/` | Dashboard steps for Supabase, Resend, RevenueCat, PostHog and Apple, plus a launch checklist |

@@ -1,4 +1,5 @@
 import DesignKit
+import ShellKit
 import SwiftUI
 import TelemetryKit
 

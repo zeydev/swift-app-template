@@ -10,13 +10,15 @@ enum AppRoute: Equatable, Sendable {
 /// belong to AccountKit and are forwarded there only after this returns false.
 @MainActor
 @Observable
-final class Router {
-    var tab = 0
-    var showsPaywall = false
+public final class Router {
+    public var tab = 0
+    public var showsPaywall = false
+
+    public init() {}
 
     /// Returns true when the URL belonged to the app.
     @discardableResult
-    func handle(_ url: URL, scheme: String) -> Bool {
+    public func handle(_ url: URL, scheme: String) -> Bool {
         guard let route = Self.route(for: url, scheme: scheme) else { return false }
         switch route {
         case .library:

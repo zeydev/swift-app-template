@@ -27,6 +27,7 @@ packages:
   UXKit: { path: Packages/UXKit }
   SharedStore: { path: Packages/SharedStore }
   AppConfigKit: { path: Packages/AppConfigKit }
+  ShellKit: { path: Packages/ShellKit }
 targets:
   App:
     type: application
@@ -73,6 +74,7 @@ targets:
       - package: UXKit
       - package: SharedStore
       - package: AppConfigKit
+      - package: ShellKit
       - target: WidgetExtension
 
   WidgetExtension:

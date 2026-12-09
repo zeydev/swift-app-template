@@ -32,7 +32,7 @@ Do these in order. Each step links to the detailed guide.
 ## App surface
 
 16. [ ] `PRIVACY_POLICY_URL`, `TERMS_OF_SERVICE_URL` and `APP_STORE_URL` set in `project.yml`. Empty hides the link; a non-https value stops the launch.
-17. [ ] Onboarding copy, consent version and What's New items replaced with the real release. Bump `ConsentGate.version` when the terms change.
+17. [ ] Onboarding copy, consent version and What's New items replaced with the real release. Bump ShellKit's `ConsentGate.version` when the terms change.
 18. [ ] A language added to `App/Localizable.xcstrings`, and the camera, photo and Face ID prompts localized in `InfoPlist.xcstrings`. ([localization.md](localization.md))
 
 ## End-to-end checks

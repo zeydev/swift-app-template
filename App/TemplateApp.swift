@@ -5,6 +5,7 @@ import DataKit
 import DesignKit
 import NotifyKit
 import SharedStore
+import ShellKit
 import SwiftUI
 import TelemetryKit
 import UXKit

@@ -15,28 +15,6 @@ struct WhatsNewItem: Identifiable, Sendable {
     }
 }
 
-/// Shows the release notes once per version, and never on a first launch.
-enum WhatsNewGate {
-    static let key = "whatsNewSeenVersion"
-
-    static func shouldShow(current: String, defaults: UserDefaults = .standard) -> Bool {
-        guard !current.isEmpty, let seen = defaults.string(forKey: key) else { return false }
-        return seen != current
-    }
-
-    static func markSeen(_ version: String, defaults: UserDefaults = .standard) {
-        guard !version.isEmpty else { return }
-        defaults.set(version, forKey: key)
-    }
-
-    /// Marks the sheet unseen. An empty string differs from any real version, so
-    /// the sheet shows on the next launch. Removing the key would read as a
-    /// first launch, which `shouldShow` deliberately ignores.
-    static func reset(defaults: UserDefaults = .standard) {
-        defaults.set("", forKey: key)
-    }
-}
-
 struct WhatsNewScreen: View {
     let version: String
     let items: [WhatsNewItem]

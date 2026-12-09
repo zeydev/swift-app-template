@@ -2,6 +2,7 @@ import AccountKit
 import AppConfigKit
 import BillingKit
 import DataKit
+import ShellKit
 import SwiftUI
 import UXKit
 
