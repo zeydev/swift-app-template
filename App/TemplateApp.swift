@@ -184,7 +184,7 @@ struct TemplateApp: App {
                 }
             }
 
-            if appLockEnabled {
+            if biometricUnlock {
                 BiometricGate(reason: "Unlock the app") { shell }
             } else {
                 shell
@@ -194,15 +194,8 @@ struct TemplateApp: App {
         }
     }
 
-    /// The lock is only active while the device can still evaluate biometry.
-    /// If Face ID is removed after the toggle is set, opening beats a lock screen
-    /// with no way out. A production app should fall back to the device passcode.
-    private var appLockEnabled: Bool {
-        guard biometricUnlock else { return false }
-        if case .none = BiometricLock(reason: "Unlock the app").available { return false }
-        return true
-    }
-
+    // The gate owns the availability check, so the parent does not call
+    // LocalAuthentication on every body pass.
     private var environment: AppEnvironment {
         AppEnvironment(
             config: config,

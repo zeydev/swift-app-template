@@ -145,6 +145,12 @@ public struct BiometricGate<Content: View>: View {
             }
         }
         .task { @MainActor in
+            // Biometry can disappear after the toggle is set, for example when
+            // Face ID is removed. Opening beats a lock screen with no way out.
+            if case .none = lock.available {
+                unlocked = true
+                return
+            }
             // One prompt per appearance. The guard also covers a task that is
             // re-run while the first prompt is still open.
             guard !unlocked, !busy else { return }
@@ -157,6 +163,12 @@ public struct BiometricGate<Content: View>: View {
                 failure = nil
                 needsUnlock = true
             case .active:
+                // Re-check availability after time away, before prompting.
+                if case .none = lock.available {
+                    unlocked = true
+                    needsUnlock = false
+                    return
+                }
                 // Prompt once on the return from the background, not on every
                 // inactive/active pair caused by a system prompt.
                 guard needsUnlock, !unlocked, !busy else { return }

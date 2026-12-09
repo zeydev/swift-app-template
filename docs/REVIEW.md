@@ -76,7 +76,7 @@ The Live Activity sample that used to live in `Packages/TimerActivityKit` and `W
 - `App/Localizable.xcstrings` is a String Catalog with English entries. `docs/setup/localization.md` covers adding a language.
 - The widget gained a `WidgetConfigurationIntent` with Compact and Detailed layouts, so a user can change what it shows without an app update.
 - ShellKit's `Router` compares the scheme and host case-insensitively, so a link is not lost to capitalisation before auth gets a chance to read it.
-- The app lock only activates while the device can still evaluate biometry. Removing Face ID after turning the toggle on opens the app instead of stranding the user on a lock screen with no way out. It re-locks after the app goes to the background and covers the content while inactive, so the app switcher snapshot does not show it. Known limits: sheets are attached to the root and can present over the lock screen, and there is no passcode fallback.
+- The app lock opens when biometry is unavailable at appearance or after the app returns from the background, instead of stranding the user on a lock screen with no way out. It re-locks after the app goes to the background and covers the content while inactive, so the app switcher snapshot does not show it. Known limits: sheets are attached to the root and can present over the lock screen, and there is no passcode fallback.
 
 ### App
 - `App/PrivacyInfo.xcprivacy` is a resource of the app target.
