@@ -32,7 +32,7 @@ public final class AccountService {
   @ObservationIgnored private let config: AccountConfig
   @ObservationIgnored private let fence = SessionFence()
   @ObservationIgnored private var observer: Task<Void, Never>?
-  private static func pendingDeletionKey(forUserId userId: String) -> String {
+  nonisolated static func pendingDeletionKey(forUserId userId: String) -> String {
     "AccountKit.pendingDeletionOperationId.\(userId.lowercased())"
   }
 
@@ -281,7 +281,7 @@ public final class AccountService {
     }
   }
 
-  private static func mapped(_ error: Error, fallback: String) -> AccountError {
+  nonisolated static func mapped(_ error: Error, fallback: String) -> AccountError {
     if error is CancellationError { return .cancelled }
     if let error = error as? AccountError { return error }
     if let urlError = error as? URLError {
