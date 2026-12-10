@@ -22,7 +22,22 @@ public final class LocalStore: Sendable {
 
   /// Pass nil for an in-memory store (previews, tests).
   public init(path: String?) throws {
-    db = try path.map { try DatabaseQueue(path: $0) } ?? DatabaseQueue()
+    db = try path.map { path in
+      var configuration = Configuration()
+      configuration.prepareDatabase { db in
+        try db.execute(sql: "PRAGMA journal_mode = WAL")
+      }
+      return try DatabaseQueue(path: path, configuration: configuration)
+    } ?? DatabaseQueue()
+    if let path {
+      // Best effort: file protection must not stop the app opening on a platform
+      // or filesystem that rejects the attribute, and the WAL pragma above is
+      // the primary protection.
+      try? FileManager.default.setAttributes(
+        [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+        ofItemAtPath: path
+      )
+    }
     try Self.migrator.migrate(db)
   }
 

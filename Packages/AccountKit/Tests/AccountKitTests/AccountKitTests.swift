@@ -26,6 +26,19 @@ final class AccountKitTests: XCTestCase {
     XCTAssertFalse(AuthCallbackKind.carriesRawTokens(URL(string: "myapp://auth/callback?code=abc")!))
   }
 
+  func testPendingDeletionKeyIsPerUser() {
+    let a = AccountService.pendingDeletionKey(forUserId: "User-A")
+    let b = AccountService.pendingDeletionKey(forUserId: "user-b")
+    XCTAssertEqual(a, AccountService.pendingDeletionKey(forUserId: "user-a"))
+    XCTAssertNotEqual(a, b)
+    XCTAssertTrue(a.contains("user-a"))
+  }
+
+  func testCancellationMapsToCancelled() {
+    let mapped = AccountService.mapped(CancellationError(), fallback: "fallback")
+    XCTAssertEqual(mapped, .cancelled)
+  }
+
   func testErrorMapping() {
     func map(_ code: String?, _ status: Int? = 400, _ message: String? = nil, offline: Bool = false) -> AccountError {
       .map(code: code, status: status, message: message, isOffline: offline, fallback: "fallback")

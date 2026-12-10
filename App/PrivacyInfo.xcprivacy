@@ -93,6 +93,20 @@
         <string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
       </array>
     </dict>
+    <!-- PostHog metadata attached to events (app version, OS and device model), only after consent.
+         Apple category: Diagnostics, Other Diagnostic Data. -->
+    <dict>
+      <key>NSPrivacyCollectedDataType</key>
+      <string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
+      <key>NSPrivacyCollectedDataTypeLinked</key>
+      <true/>
+      <key>NSPrivacyCollectedDataTypeTracking</key>
+      <false/>
+      <key>NSPrivacyCollectedDataTypePurposes</key>
+      <array>
+        <string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
+      </array>
+    </dict>
     <!-- PostHog, only after consent. VERIFY: remove both entries below if the shipping build has analytics off. -->
     <dict>
       <key>NSPrivacyCollectedDataType</key>

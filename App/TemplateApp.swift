@@ -69,7 +69,8 @@ struct TemplateApp: App {
     }
 
     /// Opens the local database, moving a corrupt file aside once instead of
-    /// crashing on every launch.
+    /// crashing on every launch. If the move fails, the reopen below retries
+    /// the same file in place instead of discarding it.
     private static func openStore() -> LocalStore? {
         let url = URL.applicationSupportDirectory.appending(path: "app.sqlite")
         try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)

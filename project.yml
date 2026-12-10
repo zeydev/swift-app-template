@@ -41,6 +41,7 @@ targets:
       path: App/Info.generated.plist
       properties:
         CFBundleDisplayName: AppTemplate
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: LaunchBackground
         SUPABASE_URL: $(SUPABASE_URL)

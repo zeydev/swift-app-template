@@ -99,9 +99,8 @@ public actor SyncEngine {
         }
       }
 
-      // Adopt rows written before sign-in only when the account is provably empty
-      // on the server. Doing it from local state alone can overwrite an account
-      // that has rows on another device.
+      // Adopt rows written before sign-in only when the account is provably
+      // empty on the server: every kind pulled cleanly and returned nothing.
       if remoteEmpty, !pullFailed, !kinds.isEmpty {
         try store.adoptLocalRows(into: owner)
       }
