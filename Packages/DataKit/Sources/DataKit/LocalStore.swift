@@ -24,7 +24,7 @@ public final class LocalStore: Sendable {
   public init(path: String?) throws {
     db = try path.map { path in
       var configuration = Configuration()
-      configuration.prepareDatabase = { db in
+      configuration.prepareDatabase { db in
         try db.execute(sql: "PRAGMA journal_mode = WAL")
       }
       return try DatabaseQueue(path: path, configuration: configuration)
